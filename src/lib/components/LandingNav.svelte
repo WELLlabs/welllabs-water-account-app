@@ -2,6 +2,12 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/stores';
 	import BrandAiMark from '$lib/components/BrandAiMark.svelte';
+	import { onMount } from 'svelte';
+    import { auth } from '$lib/auth.svelte';
+
+    onMount(async () => {
+        await auth.init();
+    });
 
 	let menuOpen = $state(false);
 
@@ -74,6 +80,9 @@
 			>
 				WELL Labs Website
 			</a>
+			{#if auth.ready && auth.isLoggedIn}
+        		<span class="bar-link font-semibold text-[#00296b]">{auth.name}</span>
+    		{/if}
 		</nav>
 	</div>
 </header>
