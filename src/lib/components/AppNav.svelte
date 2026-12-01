@@ -151,9 +151,27 @@
 				</div>
 			{/each}
 
-			{#if auth.ready && auth.isLoggedIn}
-				<div class="ml-2 flex items-center border-l border-slate-200 pl-4 text-sm font-medium text-slate-700">
-					<span>{auth.name}</span>
+			<!-- Sign-in is optional and offered only in the Data Explorers; every tool works without it -->
+			{#if section === 'explorers' && auth.ready}
+				<div class="ml-2 flex items-center gap-2 border-l border-slate-200 pl-3">
+					{#if auth.isLoggedIn}
+						<span class="text-sm font-medium text-slate-700">{auth.name || auth.email}</span>
+						<button
+							type="button"
+							onclick={() => auth.signOut()}
+							class="rounded-lg px-3 py-1.5 {linkBase} {idle}"
+						>
+							Sign out
+						</button>
+					{:else}
+						<button
+							type="button"
+							onclick={() => auth.signIn()}
+							class="rounded-lg border border-[#1b75e0]/40 px-3 py-1.5 {linkBase} text-[#1b75e0] hover:bg-[#1b75e0]/10"
+						>
+							Sign in
+						</button>
+					{/if}
 				</div>
 			{/if}
 		</div>

@@ -1,23 +1,5 @@
 <script lang="ts">
 	import LandingNav from '$lib/components/LandingNav.svelte';
-	import { goto } from '$app/navigation';
-	import { auth } from '$lib/auth.svelte';
-
-	async function handleToolClick(e: MouseEvent, href: string) {
-		e.preventDefault();
-		await auth.init();
-		if (!auth.isLoggedIn) {
-			// First time: not logged in, redirect to login and return to this tool
-			await auth.signIn(href);
-		} else {
-			// Already logged in: directly open the tool without asking for login again
-			if (isExternal(href)) {
-				window.open(href, '_blank', 'noopener,noreferrer');
-			} else {
-				await goto(href);
-			}
-		}
-	}
 
 	const dataLayers = [
 		{
@@ -242,7 +224,8 @@
 						<a
 							class="platform-card platform-card-live"
 							href={item.href}
-							onclick={(e) => handleToolClick(e, item.href!)}
+							target={isExternal(item.href) ? '_blank' : undefined}
+							rel={isExternal(item.href) ? 'noopener noreferrer' : undefined}
 						>
 							<div class="thumb thumb-card" aria-hidden="true">
 								<img src={thumbSrc(item.title)} alt="" loading="lazy" onerror={onThumbError} />
@@ -331,11 +314,7 @@
 				onscroll={onCarouselScroll}
 			>
 				{#each carouselLayers as product, i (i)}
-					<a
-						class="layer-card"
-						href={product.href}
-						onclick={(e) => handleToolClick(e, product.href)}
-					>
+					<a class="layer-card" href={product.href} target="_blank" rel="noopener noreferrer">
 						<div class="thumb thumb-layer" aria-hidden="true">
 							<img src={thumbSrc(product.title)} alt="" loading="lazy" onerror={onThumbError} />
 							<span class="thumb-fallback" hidden></span>

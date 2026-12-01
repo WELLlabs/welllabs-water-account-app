@@ -42,6 +42,12 @@ class AuthState {
 		await getManager().signinRedirect({ state: { returnTo: target } });
 	}
 
+	// Signs out of this site only; the Authentik session itself is left alone
+	async signOut() {
+		await getManager().removeUser();
+		this.user = null;
+	}
+
 	// Runs when the person returns from the login page
 	async handleCallback(): Promise<string> {
 		const user = await getManager().signinRedirectCallback();
