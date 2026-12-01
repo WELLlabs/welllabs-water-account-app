@@ -26,8 +26,13 @@ phases:
           --secret-id "$WELLLABS_SECRET_ID" --query SecretString --output text \
           | python3 -c 'import json,sys; [print(f"{k}={v}") for k,v in json.load(sys.stdin).items() if k.startswith("VITE_")]' \
           > .env.production
-      - echo "  → keys written:" && cut -d= -f1 .env.production
-      - grep -q '^VITE_OIDC_AUTHORITY=.' .env.production && grep -q '^VITE_OIDC_CLIENT_ID=.' .env.production || { echo "ERROR: VITE_OIDC_AUTHORITY / VITE_OIDC_CLIENT_ID missing from $WELLLABS_SECRET_ID"; exit 1; }
+      - |
+        echo "  → keys written:" && cut -d= -f1 .env.production
+      - |
+        if ! grep -q '^VITE_OIDC_AUTHORITY=.' .env.production || ! grep -q '^VITE_OIDC_CLIENT_ID=.' .env.production; then
+          echo "ERROR - VITE_OIDC_AUTHORITY or VITE_OIDC_CLIENT_ID missing from $WELLLABS_SECRET_ID"
+          exit 1
+        fi
 
   build:
     commands:
