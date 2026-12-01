@@ -14,6 +14,21 @@ phases:
       - echo "=== [INSTALL] Installing npm dependencies ==="
       - npm install --prefer-offline
 
+  pre_build:
+    commands:
+      # Sign-in settings (VITE_*) are baked into the static build, so read them
+      # from the same Secrets Manager entry the API uses and hand them to Vite.
+      - echo "=== [PRE-BUILD] Writing build-time VITE_* settings from Secrets Manager ==="
+      # APP_CONFIG_SECRET_ARN is set per CodeBuild project (dev → dev secret, prod → prod secret)
+      - export WELLLABS_SECRET_ID="${APP_CONFIG_SECRET_ARN:-well-labs-water-accounting-product/dev/app-config}"
+      - |
+        aws secretsmanager get-secret-value --region "${AWS_REGION:-ap-south-1}" \
+          --secret-id "$WELLLABS_SECRET_ID" --query SecretString --output text \
+          | python3 -c 'import json,sys; [print(f"{k}={v}") for k,v in json.load(sys.stdin).items() if k.startswith("VITE_")]' \
+          > .env.production
+      - echo "  → keys written:" && cut -d= -f1 .env.production
+      - grep -q '^VITE_OIDC_AUTHORITY=.' .env.production && grep -q '^VITE_OIDC_CLIENT_ID=.' .env.production || { echo "ERROR: VITE_OIDC_AUTHORITY / VITE_OIDC_CLIENT_ID missing from $WELLLABS_SECRET_ID"; exit 1; }
+
   build:
     commands:
       - echo "=== [BUILD] Building SvelteKit static site ==="
