@@ -1,12 +1,18 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import { afterNavigate } from '$app/navigation';
+	import { auth } from '$lib/auth.svelte';
 	import BrandAiMark from '$lib/components/BrandAiMark.svelte';
 
 	interface NavLink {
 		href: string;
 		label: string;
 	}
+
+	onMount(async () => {
+		await auth.init();
+	});
 
 	interface NavGroup {
 		id: string;
@@ -144,6 +150,12 @@
 					{/if}
 				</div>
 			{/each}
+
+			{#if auth.ready && auth.isLoggedIn}
+				<div class="ml-2 flex items-center border-l border-slate-200 pl-4 text-sm font-medium text-slate-700">
+					<span>{auth.name}</span>
+				</div>
+			{/if}
 		</div>
 	</div>
 </nav>

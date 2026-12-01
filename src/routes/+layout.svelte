@@ -1,10 +1,16 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
+	import { auth } from '$lib/auth.svelte';
 	import '../app.css';
 
 	let { children } = $props();
 
 	const GA_MEASUREMENT_ID = 'G-XFJ86RWKGG';
+
+	onMount(async () => {
+		await auth.init();
+	});
 
 	afterNavigate(({ to }) => {
 		if (!to || typeof window.gtag !== 'function') return;
