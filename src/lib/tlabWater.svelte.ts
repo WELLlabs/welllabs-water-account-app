@@ -10,6 +10,7 @@ import {
 import { getExportableMonthNeeds, type MonthlyWaterNeed } from './waterBudget';
 import type { ViewMode } from './groupUtils';
 import { downloadBlob } from './exportUtils';
+import { AREA_CELL } from './tlab';
 
 export const WATER_PALETTE = ['#e0f2fe', '#7dd3fc', '#38bdf8', '#0284c7', '#0c4a6e'];
 export const WATER_EMPTY = '#94a3b8';
@@ -235,10 +236,11 @@ export class TLabWater {
 		this.selectedCrop = null;
 		this.cellLoading = true;
 		try {
-			const fields = await fetchCellFields(boundary, [cellId], ctrl.signal);
+			// The whole-area view asks for every plot of the boundary in one request
+			const fields = await fetchCellFields(boundary, cellId === AREA_CELL ? undefined : [cellId], ctrl.signal);
 			if (this.cellController !== ctrl) return;
 			this.cellFields = fields;
-			if (!fields.length) this.cellError = 'No farm plots in this cell.';
+			if (!fields.length) this.cellError = cellId === AREA_CELL ? 'No farm plots in this area.' : 'No farm plots in this cell.';
 		} catch (e) {
 			if (!ctrl.signal.aborted) this.cellError = e instanceof Error ? e.message : 'Could not load plots for this cell.';
 		} finally {

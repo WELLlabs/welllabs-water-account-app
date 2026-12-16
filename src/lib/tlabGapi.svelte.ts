@@ -47,7 +47,7 @@ function addHa(sums: Map<string, number>, crop: string, ha: number) {
 	sums.set(name, (sums.get(name) ?? 0) + ha);
 }
 
-function foldRows(rows: SummaryRow[], farmSqM = 0): Map<string, GapiCropHa[]> {
+export function foldRows(rows: SummaryRow[], farmSqM = 0): Map<string, GapiCropHa[]> {
 	const bySeason = new Map<string, Map<string, number>>();
 	for (const [key, , code, , , area] of rows) {
 		let sums = bySeason.get(key);
@@ -66,7 +66,7 @@ function foldRows(rows: SummaryRow[], farmSqM = 0): Map<string, GapiCropHa[]> {
 	return out;
 }
 
-function farmHaOf(seasons: Map<string, GapiCropHa[]>): number {
+export function farmHaOf(seasons: Map<string, GapiCropHa[]>): number {
 	let max = 0;
 	for (const areas of seasons.values()) {
 		const tot = areas.reduce((s, a) => s + a.ha, 0);
@@ -75,7 +75,7 @@ function farmHaOf(seasons: Map<string, GapiCropHa[]>): number {
 	return max;
 }
 
-function mainOf(areas: GapiCropHa[]): GapiCropHa | null {
+export function mainOf(areas: GapiCropHa[]): GapiCropHa | null {
 	return areas.find((a) => !IDLE.has(a.crop)) ?? areas[0] ?? null;
 }
 

@@ -29,10 +29,12 @@ phases:
       - |
         echo "  → keys written:" && cut -d= -f1 .env.production
       - |
-        if ! grep -q '^VITE_OIDC_AUTHORITY=.' .env.production || ! grep -q '^VITE_OIDC_CLIENT_ID=.' .env.production; then
-          echo "ERROR - VITE_OIDC_AUTHORITY or VITE_OIDC_CLIENT_ID missing from $WELLLABS_SECRET_ID"
-          exit 1
-        fi
+        for k in VITE_OIDC_AUTHORITY VITE_OIDC_CLIENT_ID VITE_EXPLORER_OIDC_AUTHORITY VITE_EXPLORER_OIDC_CLIENT_ID; do
+          if ! grep -q "^$k=." .env.production; then
+            echo "ERROR - $k missing from $WELLLABS_SECRET_ID"
+            exit 1
+          fi
+        done
 
   build:
     commands:

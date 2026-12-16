@@ -2,16 +2,19 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import { afterNavigate } from '$app/navigation';
-	import { auth } from '$lib/auth.svelte';
+	import { explorerAuth as auth } from '$lib/auth.svelte';
 	import BrandAiMark from '$lib/components/BrandAiMark.svelte';
+	import { breadcrumbs } from '$lib/breadcrumbs.svelte';
+	import { TLAB_APP, TLAB_DOCS, TLAB_LANDING, tlabHome } from '$lib/tlabEntry';
 
 	interface NavLink {
 		href: string;
 		label: string;
 	}
 
+	// Sign-in belongs to the Data Explorers; the farm water tools do not use it
 	onMount(async () => {
-		await auth.init();
+		if (section === 'explorers') await auth.init();
 	});
 
 	interface NavGroup {
@@ -40,20 +43,28 @@
 				{ href: '/fwa/calculate', label: 'Crop Calc' },
 				{ href: '/fwa/tlab', label: 'T-Lab' }
 			]
-		},
-		{
-			id: 'explorers',
-			label: 'Data Explorers',
-			href: '/explorers',
-			links: [{ href: '/explorers/tlab', label: 'Crop water estimation' }]
 		}
 	];
+	// The Data Explorers nav has no menu: just the logo and sign-in
 	const groups = $derived(allGroups.filter((g) => g.id === section));
+
 
 	let openGroup = $state<string | null>(null);
 	let navEl = $state<HTMLElement | null>(null);
+	let navHeight = $state(0);
+
+	// Full-height pages size themselves below the nav
+	$effect(() => {
+		if (navHeight) document.documentElement.style.setProperty('--app-nav-h', `${navHeight}px`);
+	});
 
 	afterNavigate(() => (openGroup = null));
+
+	/** The TLab app pages are full-width, so the nav spans the window there and lines up with them */
+	const fullWidth = $derived(/^\/explorers\/tlab\/app(\/|$)/.test($page.url.pathname));
+
+	/** Signing in from the TLab landing page goes on to Your projects; elsewhere it comes back to the page */
+	const onLanding = $derived(($page.url.pathname.replace(/\/$/, '') || '/') === TLAB_LANDING);
 
 	function isActive(href: string, exact = false): boolean {
 		const path = $page.url.pathname.replace(/\/$/, '') || '/';
@@ -81,9 +92,28 @@
 
 <svelte:window onclick={onWindowClick} onkeydown={onWindowKey} />
 
-<nav class="border-b border-[color-mix(in_srgb,#00296b_12%,white)] bg-white" bind:this={navEl}>
-	<div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-3">
-		<BrandAiMark heightRem={2} maxWidthPx={200} ariaLabel="WELL Labs AI — Home" />
+<nav class="border-b border-[color-mix(in_srgb,#00296b_12%,white)] bg-white" bind:this={navEl} bind:offsetHeight={navHeight}>
+	<div class="mx-auto flex {fullWidth ? '' : 'max-w-7xl'} flex-wrap items-center justify-between gap-4 px-6 py-3">
+		{#if section === 'explorers'}
+			<!-- WELL Labs logo, then the tool's name, as on the Water Security Toolbox -->
+			<div class="flex min-w-0 items-center gap-3">
+				<a href="/" class="block shrink-0" aria-label="WELL Labs AI — Home">
+					<img src="/well-labs-logo.png" alt="WELL Labs" class="block h-8 w-auto" />
+				</a>
+				<svg class="h-4 w-4 shrink-0 text-[#1b75e0]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+					<path d="M12 1.6 14.1 9.1 21.6 11.2 14.1 13.3 12 20.8 9.9 13.3 2.4 11.2 9.9 9.1 12 1.6Z" />
+				</svg>
+				<a
+					href={tlabHome(auth.ready && auth.isLoggedIn)}
+					class="truncate text-lg font-semibold text-[#1b75e0] no-underline hover:text-[#00296b] sm:text-xl"
+					style="font-family: 'Montserrat', sans-serif"
+				>
+					TLab Data Explorer
+				</a>
+			</div>
+		{:else}
+			<BrandAiMark heightRem={2} maxWidthPx={200} ariaLabel="WELL Labs AI — Home" />
+		{/if}
 		<div class="flex flex-wrap items-center gap-1" style="font-family: 'Montserrat', sans-serif">
 			<!-- Data Explorers pages go home through the logo only -->
 			{#if section !== 'explorers'}
@@ -151,9 +181,21 @@
 				</div>
 			{/each}
 
+			{#if section === 'explorers'}
+				<a
+					href={TLAB_DOCS}
+					aria-current={isActive(TLAB_DOCS) ? 'page' : undefined}
+					class="mr-1 rounded-lg border px-3.5 py-1.5 no-underline {linkBase} {isActive(TLAB_DOCS)
+						? 'border-[#1b75e0] bg-[#1b75e0]/10 text-[#1b75e0]'
+						: 'border-[color-mix(in_srgb,#00296b_18%,white)] text-[#00296b] hover:border-[#1b75e0] hover:text-[#1b75e0]'}"
+				>
+					Docs
+				</a>
+			{/if}
+
 			<!-- Sign-in is optional and offered only in the Data Explorers; every tool works without it -->
-			{#if section === 'explorers' && auth.ready}
-				<div class="ml-2 flex items-center gap-2 border-l border-slate-200 pl-3">
+			{#if section === 'explorers' && auth.configured && auth.ready}
+				<div class="flex items-center gap-2">
 					{#if auth.isLoggedIn}
 						<span class="text-sm font-medium text-slate-700">{auth.name || auth.email}</span>
 						<button
@@ -166,7 +208,7 @@
 					{:else}
 						<button
 							type="button"
-							onclick={() => auth.signIn()}
+							onclick={() => auth.signIn(onLanding ? TLAB_APP : undefined)}
 							class="rounded-lg border border-[#1b75e0]/40 px-3 py-1.5 {linkBase} text-[#1b75e0] hover:bg-[#1b75e0]/10"
 						>
 							Sign in
@@ -176,4 +218,33 @@
 			{/if}
 		</div>
 	</div>
+	{#if section === 'explorers' && breadcrumbs.trail.length}
+		<div class="border-t border-[color-mix(in_srgb,#00296b_8%,white)] bg-[#f4f7fb]">
+			<ol
+				aria-label="Breadcrumb"
+				class="mx-auto flex {fullWidth ? '' : 'max-w-7xl'} min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-6 py-2.5 text-sm"
+				style="font-family: 'Montserrat', sans-serif"
+			>
+				{#each breadcrumbs.trail as c, i (i)}
+					<li class="flex min-w-0 items-center gap-2">
+						{#if i > 0}<span class="text-[color-mix(in_srgb,#00296b_35%,white)]" aria-hidden="true">›</span>{/if}
+						{#if c.href && i < breadcrumbs.trail.length - 1}
+							<a
+								href={c.href}
+								class="truncate font-medium text-[#1b75e0] no-underline hover:underline"
+								onclick={(e) => {
+									if (c.action) {
+										e.preventDefault();
+										c.action();
+									}
+								}}>{c.label}</a
+							>
+						{:else}
+							<span class="truncate font-bold text-[#00296b]" aria-current="page">{c.label}</span>
+						{/if}
+					</li>
+				{/each}
+			</ol>
+		</div>
+	{/if}
 </nav>

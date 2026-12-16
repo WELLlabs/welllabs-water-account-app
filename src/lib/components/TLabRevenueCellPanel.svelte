@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { cellHeading } from '$lib/tlab';
 	import type { ViewMode } from '$lib/groupUtils';
 	import { fmt, fmtAcres } from '$lib/components/cropcalc/format';
 	import { seasonParts, type TLabWater } from '$lib/tlabWater.svelte';
@@ -140,14 +141,14 @@
 			<span class="sw" style:background="linear-gradient(135deg, {REVENUE_PALETTE[1]}, {REVENUE_PALETTE[4]})"></span>
 			<div>
 				<h2>Market revenue</h2>
-				<p class="meta">Cell {cellToken ?? water.cellId} · {water.seasonKey} <small>({season.range})</small></p>
+				<p class="meta">{cellHeading(cellToken ?? water.cellId)} · {water.seasonKey} <small>({season.range})</small></p>
 			</div>
 		</div>
 		<button type="button" class="close" onclick={onClose} aria-label="Close cell revenue">×</button>
 	</header>
 
 	{#if water.cellLoading}
-		<section><p class="muted">Loading this cell's farm plots…</p></section>
+		<section><p class="muted">Loading the farm plots…</p></section>
 	{:else if water.cellError}
 		<section><p class="err">{water.cellError}</p></section>
 	{:else if market.status !== 'done'}
@@ -314,14 +315,14 @@
 		{/if}
 
 		<section>
-			<h3>Export this cell</h3>
+			<h3>Export</h3>
 			<div class="exports">
 				<button type="button" onclick={() => exportCsv('crops')}>Crop summary CSV</button>
 				<button type="button" onclick={() => exportCsv('plots')}>Plots CSV</button>
 			</div>
 		</section>
 	{:else}
-		<section><p class="muted">No farm plots in this cell.</p></section>
+		<section><p class="muted">No farm plots here.</p></section>
 	{/if}
 </aside>
 

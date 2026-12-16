@@ -489,3 +489,46 @@ export function addDays(iso: string, days: number): string {
 export function daysBetween(a: string, b: string): number {
 	return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 }
+
+/**
+ * Explorer: small areas are shown as their farm plots instead of a grid. The whole area is then the
+ * selection, under this id, in place of one grid cell.
+ */
+export const AREA_CELL = 'area';
+/**
+ * How much a whole-area plot view may load: one live request per cell (run in parallel) and every
+ * plot drawn on the map at once. Within both limits the plots load in a few seconds and the map
+ * stays smooth; larger areas keep the grid and load plots one clicked cell at a time.
+ */
+export const AREA_MAX_CELLS = 16;
+export const AREA_MAX_PLOTS = 10000;
+
+/** Whether an area is small enough to open as farm plots rather than a grid */
+export function fitsAreaView(cells: { plots: number }[]): boolean {
+	if (!cells.length || cells.length > AREA_MAX_CELLS) return false;
+	return cells.reduce((n, c) => n + (c.plots || 0), 0) <= AREA_MAX_PLOTS;
+}
+
+/** Whether a [lng, lat] point is inside a polygon or multipolygon (even-odd rule over all rings) */
+export function pointInGeometry(pt: [number, number], geom: GeoJSON.Geometry): boolean {
+	const polys: number[][][][] =
+		geom.type === 'Polygon' ? [geom.coordinates as number[][][]] : geom.type === 'MultiPolygon' ? (geom.coordinates as number[][][][]) : [];
+	const [x, y] = pt;
+	let inside = false;
+	for (const poly of polys) {
+		for (const ring of poly) {
+			for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+				const [xi, yi] = ring[i];
+				const [xj, yj] = ring[j];
+				if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+			}
+		}
+	}
+	return inside;
+}
+
+/** Panel heading for the selection: "Cell <token>", or "Whole area" in the whole-area view */
+export const AREA_TOKEN = 'Whole area';
+export function cellHeading(token: string | null | undefined): string {
+	return token === AREA_TOKEN ? AREA_TOKEN : `Cell ${token ?? '—'}`;
+}

@@ -9,8 +9,7 @@
 		nppColor,
 		tbpColor,
 		gbwpColor,
-		type EtPoint
-	} from '$lib/tlab';
+		type EtPoint, cellHeading, AREA_TOKEN } from '$lib/tlab';
 
 	export type HydroPanelMode = 'et' | 'rain' | 'npp' | 'biomass' | 'wp';
 
@@ -26,6 +25,8 @@
 		/** Footer attribution; NRSC by default, WaPOR when that layer is on */
 		sourceNote?: string;
 		mode?: HydroPanelMode;
+		/** Area the map shows when no cell is selected */
+		regionName?: string;
 		onClose?: () => void;
 	}
 
@@ -36,6 +37,7 @@
 		loading,
 		error,
 		idx = $bindable(),
+		regionName = 'Raichur district',
 		sourceNote = 'NRSC Bhuvan NHP actual ET (SNPP-VIIRS energy balance), 750 m.',
 		mode = 'et',
 		onClose
@@ -230,7 +232,7 @@
 	const gaps = $derived(points.length - valid.length);
 </script>
 
-<aside class="panel" aria-label="{spec.title} {cellToken ? 'for the selected cell' : 'district insights'}">
+<aside class="panel" aria-label="{spec.title} {cellToken ? 'for the selected cell' : 'area insights'}">
 	<header>
 		<div class="title">
 			<span class="sw" style:background="linear-gradient(135deg, {palette[0]}, {palette[4]}, {palette[9]})"></span>
@@ -238,9 +240,9 @@
 				<h2>{spec.title}</h2>
 				<p class="meta">
 					{#if cellToken}
-						Cell {cellToken} · {annual ? 'annual' : 'monthly'} {spec.noun} at the cell centre
+						{cellHeading(cellToken)} · {annual ? 'annual' : 'monthly'} {spec.noun} at the {cellToken === AREA_TOKEN ? 'area' : 'cell'} centre
 					{:else}
-						Raichur district · {annual ? 'annual' : 'monthly'} {spec.noun}
+						{regionName} · {annual ? 'annual' : 'monthly'} {spec.noun}
 						{#if months[idx]}<small>{label(months[idx])} on the map</small>{/if}
 					{/if}
 				</p>
@@ -271,7 +273,7 @@
 				{#each palette as c}<span style:background={c}></span>{/each}
 			</div>
 			<p class="muted">
-				District map for this {annual ? 'year' : 'month'}. Click a cell for the time series at its centre.
+				Map of the whole area for this {annual ? 'year' : 'month'}. Click a cell for the time series at its centre.
 			</p>
 			<p class="muted">{sourceNote}</p>
 		</section>

@@ -165,6 +165,73 @@ else
   fi
 fi
 
+# ── 4c. Local PostGIS for saved Data Explorer AOIs ───────────
+# Only when the secret has a DATABASE_URL on this machine (localhost); safe to re-run.
+DB_PARTS=$("${API_VENV}/bin/python" - "${API_ENV_FILE}" <<'PY' || true
+import shlex, sys
+from urllib.parse import urlsplit, unquote
+url = ""
+for line in open(sys.argv[1]):
+    if line.startswith("DATABASE_URL="):
+        url = shlex.split(line.split("=", 1)[1])[0] if line.split("=", 1)[1].strip() else ""
+u = urlsplit(url)
+if u.scheme.startswith("postgres") and u.hostname in ("localhost", "127.0.0.1") and u.username and u.password:
+    print(u.username, unquote(u.password), u.path.lstrip("/"))
+PY
+)
+if [ -n "${DB_PARTS}" ]; then
+  read -r DB_USER DB_PASS DB_NAME <<< "${DB_PARTS}"
+  echo "[4c/7] Ensuring PostGIS database ${DB_NAME} for user ${DB_USER}..."
+  # Install once. PostGIS must match the server's PostgreSQL version (16 on Ubuntu 24.04, 14 on 22.04).
+  if ! dpkg -l 'postgresql-*-postgis-3' 2>/dev/null | grep -q '^ii'; then
+    export DEBIAN_FRONTEND=noninteractive
+    systemctl stop unattended-upgrades || true
+    for i in {1..36}; do
+      if ! fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 \
+        && ! fuser /var/lib/apt/lists/lock >/dev/null 2>&1 \
+        && ! pgrep -f "unattended-upgr" >/dev/null \
+        && ! pgrep -x apt-get >/dev/null \
+        && ! pgrep -x apt >/dev/null \
+        && ! pgrep -x dpkg >/dev/null; then
+        break
+      fi
+      echo "  apt lock held. Waiting 5s (attempt $i/36)..."
+      sleep 5
+    done
+    apt-get update -qq
+    PG_VERSION=$(apt-cache depends postgresql 2>/dev/null | grep -oE 'postgresql-[0-9]+' | head -1 | cut -d- -f2)
+    if [ -z "${PG_VERSION}" ]; then
+      echo "ERROR: could not tell which PostgreSQL version this server offers."
+      exit 1
+    fi
+    echo "  → Installing PostgreSQL ${PG_VERSION} with PostGIS..."
+    apt-get install -y -qq postgresql "postgresql-${PG_VERSION}-postgis-3"
+    systemctl start unattended-upgrades || true
+  fi
+  systemctl enable --now postgresql
+  if [[ "${DB_USER}" =~ ^[a-z_][a-z0-9_]*$ && "${DB_NAME}" =~ ^[a-z_][a-z0-9_]*$ ]]; then
+    PASS_SQL=${DB_PASS//\'/\'\'}
+    sudo -u postgres psql -v ON_ERROR_STOP=1 -q <<SQL
+DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${DB_USER}') THEN
+    CREATE ROLE ${DB_USER} LOGIN PASSWORD '${PASS_SQL}';
+  ELSE
+    ALTER ROLE ${DB_USER} LOGIN PASSWORD '${PASS_SQL}';
+  END IF;
+END \$\$;
+SQL
+    if ! sudo -u postgres psql -Atc "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}'" | grep -q 1; then
+      sudo -u postgres createdb -O "${DB_USER}" "${DB_NAME}"
+    fi
+    sudo -u postgres psql -v ON_ERROR_STOP=1 -q -d "${DB_NAME}" -c "CREATE EXTENSION IF NOT EXISTS postgis;"
+    echo "  → database ready."
+  else
+    echo "WARNING: DATABASE_URL user or database name has unexpected characters; skipping database setup."
+  fi
+else
+  echo "[4c/7] No local DATABASE_URL in ${API_ENV_FILE}; skipping PostGIS setup."
+fi
+
 # ── 5. Install systemd unit for FastAPI ──────────────────────
 echo "[5/7] Installing systemd unit welllabs-api.service..."
 cp "${RELEASE_DIR}/devops/systemd/welllabs-api.service" "${SYSTEMD_UNIT}"

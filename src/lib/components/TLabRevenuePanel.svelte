@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { cropColor } from '$lib/tlab';
+	import { cropColor, cellHeading } from '$lib/tlab';
 	import type { GapiCropHa } from '$lib/tlabGapi.svelte';
 	import TLabLineChart from './TLabLineChart.svelte';
 	import { completeYears, revenueSeries, seasonInYear, selectedYear, seriesInsight, valueStats } from '$lib/tlabSeries';
@@ -214,7 +214,7 @@
 
 		{#if cellId}
 			<section class="cell">
-				<h3>Cell {cellToken ?? cellId}</h3>
+				<h3>{cellHeading(cellToken ?? cellId)}</h3>
 				<p class="cell-total">{formatRupees(cellRevenue)}</p>
 				{#if onOpenCell}
 					<button type="button" class="link" onclick={onOpenCell}>Open crop level, overall and plot revenue</button>

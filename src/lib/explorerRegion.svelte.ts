@@ -221,14 +221,7 @@ export class ExplorerLoad {
 		this.tasks = [
 			{ key: 'google', label: 'Google ALU crops (water budget, field landscape)', done: 0, total: region.cells, unit: 'cells', status: 'loading' },
 			{ key: 'budget', label: 'Crop water budgets', done: 0, total: 1, unit: '', status: 'loading' },
-			...WAPOR_TASKS.map((w) => ({
-				key: w.product,
-				label: w.label,
-				done: 0,
-				total: 0,
-				unit: w.temporal === 'year' ? 'years' : 'months',
-				status: 'loading' as const
-			}))
+			...this.waporTasks0()
 		];
 		const [w, s, e, n] = region.bounds;
 		const lat = ((s + n) / 2).toFixed(5);
@@ -248,6 +241,48 @@ export class ExplorerLoad {
 		if (this.controller !== ctrl) return;
 		this.controller = null;
 		this.status = this.tasks.some((t) => t.status === 'error') ? 'error' : 'done';
+	}
+
+	/**
+	 * A saved project's results instead of a Google query: the crops and budgets are marked done
+	 * straight away. WaPOR is still read from this server's cache (it keeps nothing from Google).
+	 */
+	restore(region: ExplorerRegion, extent: string | null, cells: RegionCell[], failedCells: number) {
+		this.cancel();
+		const ctrl = new AbortController();
+		this.controller = ctrl;
+		this.cells = cells;
+		this.failedCells = failedCells;
+		this.tasks = [
+			{ key: 'google', label: 'Google ALU crops (saved with the project)', done: cells.length + failedCells, total: cells.length + failedCells, unit: 'cells', status: 'done' },
+			{ key: 'budget', label: 'Crop water budgets', done: 1, total: 1, unit: '', status: 'done' },
+			...(extent ? this.waporTasks0() : [])
+		];
+		if (!extent) {
+			this.status = 'done';
+			this.controller = null;
+			return;
+		}
+		this.status = 'loading';
+		const [w, s, e, n] = region.bounds;
+		const lat = ((s + n) / 2).toFixed(5);
+		const lng = ((w + e) / 2).toFixed(5);
+		void Promise.allSettled(WAPOR_TASKS.map((t) => this.wapor(t.product, t.temporal, lat, lng, extent, ctrl.signal))).then(() => {
+			if (this.controller !== ctrl) return;
+			this.controller = null;
+			this.status = this.tasks.some((t) => t.status === 'error') ? 'error' : 'done';
+		});
+	}
+
+	private waporTasks0(): LoadTask[] {
+		return WAPOR_TASKS.map((w) => ({
+			key: w.product,
+			label: w.label,
+			done: 0,
+			total: 0,
+			unit: w.temporal === 'year' ? 'years' : 'months',
+			status: 'loading' as const
+		}));
 	}
 
 	cancel() {

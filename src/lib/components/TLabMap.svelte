@@ -17,6 +17,7 @@
 		loadGreyPixels,
 		canalStyle,
 		UNCERTAIN_COLOR,
+		AREA_CELL,
 		type GreyPixels,
 		type AgriCellResponse,
 		type AgriFeature,
@@ -183,13 +184,18 @@
 		fillOpacity: 0.25
 	};
 
+	/** Explorer: a small area shown as its farm plots; the grid stays (invisible) only to keep the map's layers in step */
+	const areaView = $derived(selectedCellId === AREA_CELL);
+
 	/** Grid style with the active choropleth fill; outlines vanish when only the choropleth is on */
 	function cellStyle(id: string): Leaflet.PathOptions {
 		const base = gridBaseStyle();
-		if (!showGrid) {
+		if (!showGrid || areaView) {
 			base.opacity = 0;
 			base.fillOpacity = 0;
 		}
+		// The whole-area view: the plots carry every colour; no cell is filled
+		if (areaView) return base;
 		const fill = cellFills?.get(id);
 		if (!fill) return base;
 		// The selected cell's own plots carry the colour, so its fill would only hide them
@@ -566,7 +572,7 @@
 					cellLayers.set(id, cell);
 					// The selected cell is already open: the gaps between its features stay inert
 					cell.on('mouseover', (e: Leaflet.LeafletMouseEvent) => {
-						if (id === selectedCellId) return;
+						if (id === selectedCellId || areaView) return;
 						cell.setStyle(cellHoverStyle(id));
 						focusOutlines.get(id)?.setStyle(focusOutlineHover);
 						const tip = cellFills && !outsideFocus(e.latlng) ? cellTooltip(id) : null;
@@ -578,7 +584,7 @@
 						cell.unbindTooltip();
 					});
 					cell.on('click', () => {
-						if (id === selectedCellId) return;
+						if (id === selectedCellId || areaView) return;
 						cell.unbindTooltip();
 						cell.setStyle(cellStyle(id));
 						onCellSelect(id);
@@ -614,6 +620,12 @@
 		selectionLayer?.remove();
 		selectionLayer = null;
 		if (!id) return;
+		// The whole area: its outline is already drawn; frame all of it
+		if (id === AREA_CELL) {
+			const b = boundaryLayer?.getBounds();
+			if (b?.isValid()) map.fitBounds(b, { padding: [30, 30], maxZoom: 17 });
+			return;
+		}
 		const cell = cellLayers.get(id);
 		if (!cell) return;
 		selectionLayer = L.polygon(cell.getLatLngs() as Leaflet.LatLngExpression[][], {
@@ -627,27 +639,45 @@
 	const FOCUS_ZOOM = 13;
 	let zoom = $state(9);
 	let focusImagery: Leaflet.TileLayer | null = null;
-	const focused = $derived(focusCover && zoom >= FOCUS_ZOOM);
+	/** The whole-area view always shows its plots: the area is small, and there is no grid to fall back to */
+	const plotZoom = $derived(areaView || zoom >= FOCUS_ZOOM);
+	const focused = $derived(focusCover && plotZoom);
 	/** Cadastral parcels only when they can be seen; otherwise the cell choropleth stays on. */
-	const cropPlotsVisible = $derived(cropPlots != null && zoom >= FOCUS_ZOOM);
+	const cropPlotsVisible = $derived(cropPlots != null && plotZoom);
 	/** Google ALU farm plots in the selected cell, same zoom rule as crop-survey parcels. */
-	const fieldPlotsVisible = $derived(Boolean(data?.features.length) && Boolean(visible.field) && zoom >= FOCUS_ZOOM);
+	const fieldPlotsVisible = $derived(Boolean(data?.features.length) && Boolean(visible.field) && plotZoom);
 
 	function updateFocusClip() {
 		const pane = map?.getPane('tlabFocus');
 		if (!map || !pane) return;
+		const m = map;
+		const far = 10_000_000;
+		const toPath = (ring: Leaflet.LatLng[]) =>
+			ring
+				.map((ll, i) => {
+					const p = m.latLngToLayerPoint(ll);
+					return `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+				})
+				.join(' ') + 'Z';
+		// The whole area: the cover has a hole in the shape of the boundary
+		if (areaView && boundary && L) {
+			const leaflet = L;
+			const holes: string[] = [];
+			for (const f of boundary.features) {
+				const g = f.geometry;
+				const polys: number[][][][] =
+					g?.type === 'Polygon' ? [g.coordinates as number[][][]] : g?.type === 'MultiPolygon' ? (g.coordinates as number[][][][]) : [];
+				for (const poly of polys) for (const ring of poly) holes.push(toPath(ring.map((c) => leaflet.latLng(c[1], c[0]))));
+			}
+			pane.style.clipPath = holes.length ? `path(evenodd, "M${-far} ${-far}H${far}V${far}H${-far}Z ${holes.join(' ')}")` : 'none';
+			return;
+		}
 		const ring = selectedCellId ? (cellLayers.get(selectedCellId)?.getLatLngs()[0] as Leaflet.LatLng[] | undefined) : undefined;
 		if (!ring?.length) {
 			pane.style.clipPath = 'none';
 			return;
 		}
-		const m = map;
-		const hole = ring.map((ll, i) => {
-			const p = m.latLngToLayerPoint(ll);
-			return `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-		});
-		const far = 10_000_000;
-		pane.style.clipPath = `path(evenodd, "M${-far} ${-far}H${far}V${far}H${-far}Z ${hole.join(' ')}Z")`;
+		pane.style.clipPath = `path(evenodd, "M${-far} ${-far}H${far}V${far}H${-far}Z ${toPath(ring)}")`;
 	}
 
 	/** Clip the WaPOR image overlay to the district; SVG (NRSC) already clips internally. */
@@ -705,7 +735,7 @@
 			if (on) {
 				updateFocusClip();
 				focusImagery!.addTo(m);
-				if (outlines) focusGrid.addTo(m);
+				if (outlines && !areaView) focusGrid.addTo(m);
 				else focusGrid.remove();
 				selectionLayer?.bringToFront();
 			} else {
@@ -721,6 +751,7 @@
 
 	function outsideFocus(latlng: Leaflet.LatLng): boolean {
 		if (!focused) return false;
+		if (areaView) return !boundaryLayer || !boundaryLayer.getBounds().contains(latlng);
 		const cell = selectedCellId ? cellLayers.get(selectedCellId) : undefined;
 		return !cell || !cell.getBounds().contains(latlng);
 	}

@@ -12,7 +12,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 
 	interface Props {
 		dataset: 'districts' | 'commands';
@@ -20,10 +20,16 @@
 		/** Area above which the explorer cannot query a boundary (S2 cell limit) */
 		maxKm2: number;
 		busy?: boolean;
+		/** Choose a state first, then search its districts */
+		byState?: boolean;
+		/** The id of the item in use, marked in the list */
+		selected?: string | null;
+		/** Let the list grow to fill its container instead of a fixed height */
+		fill?: boolean;
 		onpick: (item: BoundaryItem, boundary: GeoJSON.FeatureCollection) => void | Promise<void>;
 	}
 
-	let { dataset, placeholder, maxKm2, busy = false, onpick }: Props = $props();
+	let { dataset, placeholder, maxKm2, busy = false, byState = false, selected = null, fill = false, onpick }: Props = $props();
 
 	const LIMIT = 80;
 
@@ -31,32 +37,42 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let query = $state('');
+	let stateSel = $state('');
+	let stateEl = $state<HTMLSelectElement | null>(null);
+	/** With byState, nothing is listed or searchable until a state is chosen */
+	const needState = $derived(byState && !stateSel);
 	let active = $state(0);
 	let picking = $state<string | null>(null);
 	let listEl = $state<HTMLUListElement | null>(null);
 	let inputEl = $state<HTMLInputElement | null>(null);
 
 	const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\w\s]/g, ' ');
-	const haystacks = $derived(items.map((i) => norm(`${i.name} ${i.district} ${i.state} ${i.type ?? ''} ${i.id}`)));
+	const states = $derived([...new Set(items.map((i) => i.state).filter(Boolean))].sort((a, b) => a.localeCompare(b)));
+	/** The items in the chosen state, or all of them */
+	const pool = $derived(byState && stateSel ? items.filter((i) => i.state === stateSel) : items);
+	const haystacks = $derived(pool.map((i) => norm(`${i.name} ${i.district} ${i.state} ${i.type ?? ''} ${i.id}`)));
 
 	const matches = $derived.by(() => {
 		const tokens = norm(query).split(/\s+/).filter(Boolean);
-		if (!tokens.length) return items;
+		if (!tokens.length) return byState && stateSel ? [...pool].sort((a, b) => a.name.localeCompare(b.name)) : pool;
 		const out: BoundaryItem[] = [];
 		// Names that start with the query first, then any match
 		const starts: BoundaryItem[] = [];
 		const q = norm(query).trim();
-		for (let i = 0; i < items.length; i++) {
+		for (let i = 0; i < pool.length; i++) {
 			const h = haystacks[i];
 			if (!tokens.every((t) => h.includes(t))) continue;
-			(norm(items[i].name).startsWith(q) ? starts : out).push(items[i]);
+			(norm(pool[i].name).startsWith(q) ? starts : out).push(pool[i]);
 		}
 		return [...starts, ...out];
 	});
-	const shown = $derived(matches.slice(0, LIMIT));
+	/** Every district of a chosen state fits; across India, the first LIMIT */
+	const limit = $derived(byState && stateSel ? Infinity : LIMIT);
+	const shown = $derived(matches.slice(0, limit));
 
 	$effect(() => {
 		void query;
+		void stateSel;
 		active = 0;
 	});
 
@@ -70,7 +86,9 @@
 			error = `Could not load the list: ${e instanceof Error ? e.message : String(e)}`;
 		} finally {
 			loading = false;
-			inputEl?.focus();
+			await tick();
+			if (byState) stateEl?.focus();
+			else inputEl?.focus();
 		}
 	});
 
@@ -116,13 +134,34 @@
 	const km2 = (v: number) => `${v.toLocaleString('en-IN', { maximumFractionDigits: v < 100 ? 1 : 0 })} km²`;
 </script>
 
-<div class="bp">
+<div class="bp" class:fill>
+	{#if byState}
+		<label class="bp-state">
+			<span>State</span>
+			<select
+				bind:this={stateEl}
+				bind:value={stateSel}
+				class:empty={!stateSel}
+				disabled={loading}
+				onchange={async () => {
+					await tick();
+					listEl?.scrollTo({ top: 0 });
+					inputEl?.focus();
+				}}
+			>
+				<option value="" disabled>Choose a state</option>
+				{#each states as st (st)}
+					<option value={st}>{st}</option>
+				{/each}
+			</select>
+		</label>
+	{/if}
 	<input
 		bind:this={inputEl}
 		bind:value={query}
 		type="search"
-		{placeholder}
-		disabled={loading}
+		placeholder={needState ? 'Choose a state first' : byState ? `Search the districts of ${stateSel}` : placeholder}
+		disabled={loading || needState}
 		autocomplete="off"
 		spellcheck="false"
 		role="combobox"
@@ -133,6 +172,8 @@
 	/>
 	{#if loading}
 		<p class="bp-note">Loading the list…</p>
+	{:else if needState}
+		<div class="bp-list bp-wait">Choose a state above to see its districts.</div>
 	{:else}
 		<ul class="bp-list" id="bp-list-{dataset}" role="listbox" bind:this={listEl}>
 			{#each shown as item, i (item.id)}
@@ -143,6 +184,7 @@
 					aria-selected={i === active}
 					class:active={i === active}
 					class:big
+					class:chosen={selected === item.id}
 					onmousemove={() => (active = i)}
 					onclick={() => pick(item)}
 					onkeydown={() => {}}
@@ -165,10 +207,10 @@
 			{/each}
 		</ul>
 		<p class="bp-note">
-			{#if matches.length > LIMIT}
-				Showing {LIMIT} of {matches.length.toLocaleString('en-IN')}; type more to narrow it down.
+			{#if matches.length > limit}
+				Showing {limit} of {matches.length.toLocaleString('en-IN')}; type more to narrow it down.
 			{:else}
-				{matches.length.toLocaleString('en-IN')} of {items.length.toLocaleString('en-IN')}
+				{matches.length.toLocaleString('en-IN')} of {pool.length.toLocaleString('en-IN')}{#if byState && stateSel}&nbsp;in {stateSel}{/if}
 			{/if}
 		</p>
 	{/if}
@@ -181,6 +223,67 @@
 		flex-direction: column;
 		gap: 0.5rem;
 		text-align: left;
+	}
+
+	.bp.fill {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.bp.fill .bp-list {
+		flex: 1;
+		height: auto;
+		min-height: 12rem;
+	}
+
+	.bp-wait {
+		display: grid;
+		place-items: start center;
+		padding: 2.5rem 1rem 1rem;
+		text-align: center;
+		font-size: 0.82rem;
+		color: color-mix(in srgb, #00296b 55%, white);
+		background: color-mix(in srgb, #00296b 3%, white);
+	}
+
+	select.empty {
+		color: color-mix(in srgb, #00296b 55%, white);
+	}
+
+	input:disabled {
+		background: color-mix(in srgb, #00296b 3%, white);
+		cursor: not-allowed;
+	}
+
+	.bp-state {
+		display: flex;
+		flex-direction: column;
+		gap: 0.3rem;
+		font-size: 0.7rem;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: color-mix(in srgb, #00296b 55%, white);
+	}
+
+	select {
+		width: 100%;
+		box-sizing: border-box;
+		border: 1px solid color-mix(in srgb, #00296b 20%, white);
+		border-radius: 0.5rem;
+		padding: 0.6rem 0.7rem;
+		background: white;
+		font: inherit;
+		font-size: 0.9rem;
+		font-weight: 500;
+		letter-spacing: normal;
+		text-transform: none;
+		color: #00296b;
+	}
+
+	select:focus {
+		outline: 2px solid color-mix(in srgb, #1b75e0 40%, white);
+		border-color: #1b75e0;
 	}
 
 	input {
@@ -259,6 +362,11 @@
 		font-size: 0.65rem;
 		font-weight: 700;
 		color: #b45309;
+	}
+
+	.bp-list li.chosen {
+		box-shadow: inset 3px 0 0 #1b75e0;
+		background: color-mix(in srgb, #1b75e0 14%, white);
 	}
 
 	li.big strong {

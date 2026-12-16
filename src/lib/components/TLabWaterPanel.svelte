@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { cellHeading } from '$lib/tlab';
 	import { downloadCsv } from '$lib/csvExporter';
 	import { downloadPdf } from '$lib/pdfExporter';
 	import { downloadCropSummaryCsv } from '$lib/regionBudget';
@@ -112,14 +113,14 @@
 			<span class="sw" style:background="linear-gradient(135deg, {WATER_PALETTE[1]}, {WATER_PALETTE[4]})"></span>
 			<div>
 				<h2>Water budget</h2>
-				<p class="meta">Cell {cellToken ?? water.cellId} · {water.seasonKey} <small>({season.range})</small></p>
+				<p class="meta">{cellHeading(cellToken ?? water.cellId)} · {water.seasonKey} <small>({season.range})</small></p>
 			</div>
 		</div>
 		<button type="button" class="close" onclick={onClose} aria-label="Close water budget">×</button>
 	</header>
 
 	{#if water.cellLoading}
-		<section><p class="muted">Loading this cell's farm plots…</p></section>
+		<section><p class="muted">Loading the farm plots…</p></section>
 	{:else if water.cellError}
 		<section><p class="err">{water.cellError}</p></section>
 	{:else if totals && summary}
@@ -279,7 +280,7 @@
 		{#if water.processed}
 			{@const processed = water.processed}
 			<section>
-				<h3>Export this cell</h3>
+				<h3>Export</h3>
 				<div class="exports">
 					<button type="button" disabled={exporting} onclick={() => run(() => downloadCropSummaryCsv(summary, exportName, water.seasonKey))}>
 						Crop summary CSV

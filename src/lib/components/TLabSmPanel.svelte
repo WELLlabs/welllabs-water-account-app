@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { cellHeading } from '$lib/tlab';
 	import { SM_BREAKS, SM_PALETTE, smColor, type TLabSoil } from '$lib/tlabSoil.svelte';
 
 	interface Props {
@@ -118,7 +119,7 @@
 				<h2>Relative soil moisture</h2>
 				<p class="meta">
 					{#if cellToken}
-						Cell {cellToken} · surface, top ~5 cm
+						{cellHeading(cellToken)} · surface, top ~5 cm
 						<small>Sentinel-1 radar, mean of the cell's {soil.resolutionM} m pixels</small>
 					{:else}
 						Raichur district · surface, top ~5 cm

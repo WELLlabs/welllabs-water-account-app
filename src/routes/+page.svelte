@@ -1,5 +1,11 @@
 <script lang="ts">
 	import LandingNav from '$lib/components/LandingNav.svelte';
+	import { onMount } from 'svelte';
+	import { explorerAuth as auth } from '$lib/auth.svelte';
+	import { TLAB_LANDING, tlabHome } from '$lib/tlabEntry';
+
+	// The TLab card goes straight to the projects of someone signed in to the Data Explorers
+	onMount(() => auth.init());
 
 	const dataLayers = [
 		{
@@ -75,7 +81,7 @@
 
 	const dataExplorers = [
 		{
-			title: 'Crop water estimation',
+			title: 'TLab - Crop, Water, Revenue',
 			description:
 				"An estimated crop water requirement for a custom boundary file. The explorer fetches farm plots in the boundary and what is being grown in them using Google's Agricultural Landscape Understanding API and calculates water estimate at a plot and boundary level",
 			href: '/explorers/tlab',
@@ -94,7 +100,7 @@
 	let scrolling = false;
 
 	/** Bump when replacing files in static/landing_page_images/ so browsers refetch */
-	const THUMB_VERSION = '2026-08-21b';
+	const THUMB_VERSION = '2026-12-16c';
 
 	/** `file` overrides the default `<title>.png` */
 	function thumbSrc(title: string, file?: string): string {
@@ -268,7 +274,11 @@
 			</div>
 			<div class="explorer-list">
 				{#each dataExplorers as item (item.href)}
-					<a class="platform-card platform-card-live explorer-card" href={item.href}>
+					<!-- Signed-in visitors go straight to their TLab projects -->
+					<a
+						class="platform-card platform-card-live explorer-card"
+						href={item.href === TLAB_LANDING ? tlabHome(auth.ready && auth.isLoggedIn) : item.href}
+					>
 						<div class="thumb thumb-explorer" aria-hidden="true">
 							<img src={thumbSrc(item.title, item.thumb)} alt="" loading="lazy" onerror={onThumbError} />
 							<span class="thumb-fallback" hidden></span>

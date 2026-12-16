@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { cropColor, formatDate, type AgriFeature } from '$lib/tlab';
+	import { cropColor, formatDate, type AgriFeature, cellHeading } from '$lib/tlab';
 	import { fmtHa } from '$lib/tlabCrops.svelte';
 	import { STAGE_BY_ID, cellStages } from '$lib/tlabStage';
 
@@ -88,7 +88,7 @@
 </script>
 
 <section class="stage" aria-label="Crop stage in the selected cell">
-	<h3>Crop stage · Cell {cellToken ?? '—'}</h3>
+	<h3>Crop stage · {cellHeading(cellToken)}</h3>
 	<p class="muted">
 		{seasonKey ?? 'No season'} · Google AMED{#if growing}, as of {formatDate(now)}{/if}
 		{#if refresh}<br />Latest AMED window ends {refresh}{/if}

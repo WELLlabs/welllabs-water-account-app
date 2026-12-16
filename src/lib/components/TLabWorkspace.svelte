@@ -36,6 +36,10 @@
 		formatCropLabel,
 		geometryCenter,
 		monthRange,
+		AREA_CELL,
+		AREA_TOKEN,
+		fitsAreaView,
+		pointInGeometry,
 		type EtPoint,
 		type AgriCellResponse,
 		type AgriFeature,
@@ -82,6 +86,21 @@
 	let geometryError = $state<string | null>(null);
 
 	let selectedCellId = $state<string | null>(null);
+	/** Explorer: a small area shown as its farm plots, with the whole area as the selection */
+	const areaMode = $derived(selectedCellId === AREA_CELL);
+	/** Explorer: whether this area is small enough for the plot view (see fitsAreaView) */
+	const areaFits = $derived(explorer && fitsAreaView(regionCells));
+	/** Centre and bounding ring of the region, standing in for a cell's in the whole-area view */
+	const areaCenter = $derived.by(() => {
+		if (!region) return null;
+		const [w, s, e, n] = region.bounds;
+		return { lat: (s + n) / 2, lng: (w + e) / 2 };
+	});
+	const areaRing = $derived.by((): [number, number][] | null => {
+		if (!region) return null;
+		const [w, s, e, n] = region.bounds;
+		return [[w, s], [e, s], [e, n], [w, n], [w, s]];
+	});
 	let data = $state<AgriCellResponse | null>(null);
 	let loading = $state(false);
 	let fetchError = $state<string | null>(null);
@@ -315,7 +334,7 @@
 	});
 	$effect(() => {
 		const id = selectedCellId;
-		if (!(waterFromGapi || showRevenue) || !id || !boundary || !water.cellIds.has(id)) return;
+		if (!(waterFromGapi || showRevenue) || !id || !boundary || !(id === AREA_CELL || water.cellIds.has(id))) return;
 		untrack(() => {
 			if (water.cellId === id) return;
 			waterPanelHidden = false;
@@ -439,6 +458,7 @@
 	}
 
 	const cellCenter = $derived.by(() => {
+		if (areaMode) return areaCenter;
 		if (!selectedCellId || !grid) return null;
 		const f = grid.features.find((g) => g.properties?.cellId === selectedCellId);
 		const c = f ? geometryCenter(f.geometry) : null;
@@ -799,6 +819,7 @@
 		return out;
 	});
 	const selectedCellRing = $derived.by(() => {
+		if (areaMode) return areaRing;
 		if (!selectedCellId || !grid) return null;
 		const f = grid.features.find((g) => g.properties?.cellId === selectedCellId);
 		const geom = f?.geometry;
@@ -896,6 +917,7 @@
 	}
 
 	const selectedToken = $derived.by(() => {
+		if (areaMode) return AREA_TOKEN;
 		if (!selectedCellId || !grid) return null;
 		const f = grid.features.find((g) => g.properties?.cellId === selectedCellId);
 		return (f?.properties?.id as string | undefined) ?? null;
@@ -963,13 +985,13 @@
 	const landscapeFills = $derived.by(() => {
 		if (!showLandscape) return null;
 		const out = gapi.fills.size ? new Map(gapi.fills) : new Map<string, string>();
-		if (selectedCellId && landscapeMain) out.set(selectedCellId, cropColor(landscapeMain.crop));
+		if (selectedCellId && !areaMode && landscapeMain) out.set(selectedCellId, cropColor(landscapeMain.crop));
 		return out.size ? out : null;
 	});
 	const landscapeOpacities = $derived.by(() => {
 		if (!showLandscape) return null;
 		const out = gapi.opacities.size ? new Map(gapi.opacities) : new Map<string, number>();
-		if (selectedCellId && landscapeMain) out.set(selectedCellId, coverageOpacity(landscapeMain.ha));
+		if (selectedCellId && !areaMode && landscapeMain) out.set(selectedCellId, coverageOpacity(landscapeMain.ha));
 		return out.size ? out : null;
 	});
 	function landscapeTooltip(id: string): string | null {
@@ -1055,6 +1077,8 @@
 
 	async function applyRegionCells(cells: RegionCell[]) {
 		gapi.applyCells(cells);
+		// A small area opens as its farm plots; larger ones keep the grid
+		if (fitsAreaView(cells)) selectCell(AREA_CELL);
 		try {
 			const csv = await water.loadBudget();
 			const snap = waterSnapshotFromCells(cells, csv);
@@ -1143,14 +1167,9 @@
 		try {
 			const params = new URLSearchParams({ nonAg: String(includeNonAg) });
 			if (date) params.set('date', date);
-			const res = await fetch(`/fwa-api/agri/cell/${cellId}?${params}`, {
-				signal: ctrl.signal,
-				cache: 'no-store'
-			});
-			const body = await res.json().catch(() => null);
-			if (!res.ok) throw new Error(errorMessage(res.status, body));
+			const body = cellId === AREA_CELL ? await fetchArea(params, ctrl.signal) : await fetchCell(cellId, params, ctrl.signal);
 			if (controller !== ctrl) return;
-			data = body as AgriCellResponse;
+			data = body;
 			loadedDate = date;
 			if (keepId) selectedFeature = data.features.find((f) => String(f.id) === keepId) ?? null;
 		} catch (e) {
@@ -1161,7 +1180,49 @@
 		}
 	}
 
+	async function fetchCell(cellId: string, params: URLSearchParams, signal: AbortSignal): Promise<AgriCellResponse> {
+		const res = await fetch(`/fwa-api/agri/cell/${cellId}?${params}`, { signal, cache: 'no-store' });
+		const body = await res.json().catch(() => null);
+		if (!res.ok) throw new Error(errorMessage(res.status, body));
+		return body as AgriCellResponse;
+	}
+
+	/**
+	 * The whole-area view: every cell of the area fetched at once and merged, keeping each plot,
+	 * well or pond once and only those inside the boundary.
+	 */
+	async function fetchArea(params: URLSearchParams, signal: AbortSignal): Promise<AgriCellResponse> {
+		const ids = regionCells.map((c) => c.id);
+		const parts = await Promise.allSettled(ids.map((id) => fetchCell(id, params, signal)));
+		const ok = parts.flatMap((p) => (p.status === 'fulfilled' ? [p.value] : []));
+		if (!ok.length) {
+			const first = parts.find((p) => p.status === 'rejected') as PromiseRejectedResult | undefined;
+			throw first?.reason instanceof Error ? first.reason : new Error('Could not load the plots for this area.');
+		}
+		const shapes = (boundary?.features ?? []).map((f) => f.geometry).filter(Boolean);
+		const inside = (f: AgriFeature) => {
+			const c = geometryCenter(f.geometry);
+			return !c || !shapes.length || shapes.some((g) => pointInGeometry([c[1], c[0]], g));
+		};
+		const seen = new Set<string>();
+		const features: AgriFeature[] = [];
+		for (const r of ok) {
+			for (const f of r.features) {
+				const key = f.id != null ? String(f.id) : JSON.stringify(f.geometry).slice(0, 200);
+				if (seen.has(key) || !inside(f)) continue;
+				seen.add(key);
+				features.push(f);
+			}
+		}
+		const failed = parts.length - ok.length;
+		const warnings = [...new Set(ok.flatMap((r) => r.warnings))];
+		if (failed) warnings.push(`${failed} of ${parts.length} cells could not be loaded; their plots are missing.`);
+		return { ...ok[0], cellId: AREA_CELL, warnings, features };
+	}
+
 	async function loadDates(cellId: string) {
+		// The whole area takes its snapshot dates from its first cell; captures cover whole tiles
+		if (cellId === AREA_CELL) cellId = regionCells[0]?.id ?? cellId;
 		datesController?.abort();
 		const ctrl = new AbortController();
 		datesController = ctrl;
@@ -1186,6 +1247,8 @@
 
 	function selectCell(cellId: string) {
 		if (cellId === selectedCellId && (data || loading)) return;
+		// In the whole-area view the plots take the clicks; a click between them does nothing
+		if (areaMode && cellId !== AREA_CELL) return;
 		selectedCellId = cellId;
 		selectedCropPlot = null;
 		etPanelHidden = false;
@@ -1257,7 +1320,7 @@
 	<aside class="tlab-side">
 		{#if explorer}
 			<div class="tlab-block">
-				<h1>Crop water estimation</h1>
+				<h1>TLab - Crop, Water, Revenue</h1>
 				<p class="tlab-muted">
 					The T-Lab layers for your boundary. Every layer below was fetched for this region only.
 				</p>
@@ -1274,8 +1337,18 @@
 		{/if}
 
 		<div class="tlab-block">
-			<div class="tlab-label">Selected cell</div>
-			{#if selectedCellId}
+			<div class="tlab-label">{areaMode ? 'Whole area' : 'Selected cell'}</div>
+			{#if areaMode}
+				<div class="tlab-cell">
+					<div>
+						<div class="tlab-cell-id">All farm plots</div>
+						<div class="tlab-muted tlab-xs">
+							{regionCells.length} grid {regionCells.length === 1 ? 'cell' : 'cells'}, shown as plots
+						</div>
+					</div>
+					<button type="button" class="tlab-link" onclick={clearCell}>Show grid</button>
+				</div>
+			{:else if selectedCellId}
 				<div class="tlab-cell">
 					<div>
 						<div class="tlab-cell-id">{selectedToken ?? selectedCellId}</div>
@@ -1287,10 +1360,13 @@
 				<p class="tlab-muted">
 					{#if explorer && !region}Upload a boundary to get its grid.{:else}No cell selected. Zoom in and click any square inside the {explorer ? 'region' : 'district'}.{/if}
 				</p>
+				{#if areaFits}
+					<button type="button" class="tlab-link" onclick={() => selectCell(AREA_CELL)}>Show all farm plots instead</button>
+				{/if}
 			{/if}
 
 			{#if loading}
-				<p class="tlab-status">Loading cell data…</p>
+				<p class="tlab-status">{areaMode ? 'Loading the farm plots…' : 'Loading cell data…'}</p>
 			{:else if fetchError}
 				<p class="tlab-status tlab-error">{fetchError}</p>
 			{/if}
@@ -1469,13 +1545,13 @@
 						<p class="tlab-muted tlab-xs">
 							Grid colouring uses the crop survey. Click a cell for cadastral parcels; switch to Google ALU for water need in m³.
 						</p>
-					{:else if !water.cellIds.has(selectedCellId)}
+					{:else if !areaMode && !water.cellIds.has(selectedCellId)}
 						<p class="tlab-muted tlab-xs">No water budget for this cell.</p>
 					{:else if water.cellLoading}
 						<p class="tlab-muted tlab-xs">Loading plots…</p>
 					{:else}
 						<dl class="tlab-summary">
-							<div><dt>Water needed</dt><dd>{fmt(water.byCell.get(selectedCellId) ?? 0)} <span class="tlab-unit">m³</span></dd></div>
+							<div><dt>Water needed</dt><dd>{fmt(areaMode ? (water.cellTotals?.m3 ?? 0) : (water.byCell.get(selectedCellId) ?? 0))} <span class="tlab-unit">m³</span></dd></div>
 							{#if water.cellTotals}
 								<div><dt>Farm area</dt><dd>{fmtAcres(water.cellTotals.acres)} <span class="tlab-unit">ac</span></dd></div>
 							{/if}
@@ -2758,6 +2834,7 @@
 		<div class="tlab-panel-wrap">
 			<svelte:boundary onerror={(e) => reportError(e instanceof Error ? (e.stack ?? e.message) : String(e))}>
 				<TLabEtPanel
+					{regionName}
 					cellToken={selectedCellId && !etPanelHidden ? selectedToken : null}
 					months={etMonths}
 					series={selectedCellId && !etPanelHidden ? etSeries : null}
@@ -2775,6 +2852,7 @@
 		<div class="tlab-panel-wrap">
 			<svelte:boundary onerror={(e) => reportError(e instanceof Error ? (e.stack ?? e.message) : String(e))}>
 				<TLabEtPanel
+					{regionName}
 					cellToken={selectedCellId && !etPanelHidden ? selectedToken : null}
 					months={pcpMonths}
 					series={selectedCellId && !etPanelHidden ? pcpSeries : null}
@@ -2794,6 +2872,7 @@
 		<div class="tlab-panel-wrap">
 			<svelte:boundary onerror={(e) => reportError(e instanceof Error ? (e.stack ?? e.message) : String(e))}>
 				<TLabEtPanel
+					{regionName}
 					cellToken={selectedCellId && !etPanelHidden ? selectedToken : null}
 					months={waporMonths}
 					series={selectedCellId && !etPanelHidden ? waporSeries : null}
@@ -2812,6 +2891,7 @@
 		<div class="tlab-panel-wrap">
 			<svelte:boundary onerror={(e) => reportError(e instanceof Error ? (e.stack ?? e.message) : String(e))}>
 				<TLabEtPanel
+					{regionName}
 					cellToken={selectedCellId && !etPanelHidden ? selectedToken : null}
 					months={npp.periods}
 					series={selectedCellId && !etPanelHidden ? npp.series : null}
@@ -2831,6 +2911,7 @@
 		<div class="tlab-panel-wrap">
 			<svelte:boundary onerror={(e) => reportError(e instanceof Error ? (e.stack ?? e.message) : String(e))}>
 				<TLabEtPanel
+					{regionName}
 					cellToken={selectedCellId && !etPanelHidden ? selectedToken : null}
 					months={tbp.periods}
 					series={selectedCellId && !etPanelHidden ? tbp.series : null}
@@ -2850,6 +2931,7 @@
 		<div class="tlab-panel-wrap">
 			<svelte:boundary onerror={(e) => reportError(e instanceof Error ? (e.stack ?? e.message) : String(e))}>
 				<TLabEtPanel
+					{regionName}
 					cellToken={selectedCellId && !etPanelHidden ? selectedToken : null}
 					months={gbwp.periods}
 					series={selectedCellId && !etPanelHidden ? gbwp.series : null}
@@ -2903,7 +2985,7 @@
 <style>
 	.tlab {
 		display: flex;
-		height: calc(100dvh - 3.6rem);
+		height: calc(100dvh - var(--app-nav-h, 3.6rem));
 		font-family: 'Montserrat', sans-serif;
 		color: #00296b;
 	}

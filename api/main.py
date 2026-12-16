@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
 from .agri import router as agri_router
+from .aois import router as aois_router
 from .boundaries import router as boundaries_router
 from .market import router as market_router, start_collector
 from .gapi_crops import router as gapi_crops_router
@@ -45,6 +46,7 @@ app.add_middleware(
 )
 
 app.include_router(agri_router)
+app.include_router(aois_router)
 app.include_router(boundaries_router)
 app.include_router(market_router)
 app.include_router(gapi_crops_router)

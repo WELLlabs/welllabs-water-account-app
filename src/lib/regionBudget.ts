@@ -182,10 +182,10 @@ export async function streamRegion(
 	if (buffer.trim()) onMessage(JSON.parse(buffer) as RegionMessage);
 }
 
-/** Plots of a few cells, for drilling into a summary-mode region. */
+/** Plots of a few cells, for drilling into a summary-mode region; all of a small boundary's when cells is undefined */
 export async function fetchCellFields(
 	boundary: GeoJSON.FeatureCollection,
-	cells: string[],
+	cells: string[] | undefined,
 	signal: AbortSignal
 ): Promise<RegionField[]> {
 	const out: RegionField[] = [];
