@@ -3,11 +3,12 @@
 	import {
 		calculateWaterSchedule,
 		cropTotalM3PerAcre,
-		formatCalendarMonth,
 		parseWaterBudgetCsv,
 		type WaterBudgetRow
 	} from '$lib/waterBudget';
-	import PlannerIncome, { type IncomeCrop } from './PlannerIncome.svelte';
+	import { dateLabel, monthLabel, placeName, t } from '$lib/i18n.svelte';
+	import PlannerIncome, { type IncomeCrop, type IncomeReport } from './PlannerIncome.svelte';
+	import type { ScenarioReport, Table } from '$lib/scenarioPdf';
 	import { PlannerMarket, districtLabel } from '$lib/plannerMarket.svelte';
 
 	const CROP_COLORS = [
@@ -66,7 +67,7 @@
 		void market.init();
 		try {
 			const res = await fetch('/total_water_needed.csv');
-			if (!res.ok) throw new Error('Could not load total_water_needed.csv');
+			if (!res.ok) throw new Error(t('Could not load the crop water table.'));
 			const text = await res.text();
 			const rows = parseWaterBudgetCsv(text);
 			budgetRows = rows;
@@ -85,7 +86,7 @@
 				}
 			];
 		} catch (e) {
-			loadError = e instanceof Error ? e.message : 'Failed to load water budget.';
+			loadError = e instanceof Error ? e.message : t('Could not load the crop water table.');
 		}
 	});
 
@@ -244,7 +245,8 @@
 	}
 	let resizing = $state<ResizeState | null>(null);
 
-	function onDividerMouseDown(e: MouseEvent, idx: number) {
+	/** Mouse, pen or finger: the divider follows the pointer until it is released */
+	function onDividerPointerDown(e: PointerEvent, idx: number) {
 		if (!barEl) return;
 		e.preventDefault();
 		resizing = {
@@ -254,7 +256,7 @@
 			barWidth: barEl.getBoundingClientRect().width
 		};
 	}
-	function onWindowMouseMove(e: MouseEvent) {
+	function onWindowPointerMove(e: PointerEvent) {
 		if (!resizing) return;
 		const dpct = ((e.clientX - resizing.startX) / resizing.barWidth) * 100;
 		const combined = resizing.startPcts[resizing.idx] + resizing.startPcts[resizing.idx + 1];
@@ -266,10 +268,166 @@
 			return a;
 		});
 	}
-	function onWindowMouseUp() {
+	function onWindowPointerUp() {
 		if (resizing) {
 			allocations = allocations.map((a) => ({ ...a, pct: Math.round(a.pct * 10) / 10 }));
 			resizing = null;
+		}
+	}
+
+	// PDF export of the scenario, in the page's language
+	let incomeReport = $state<IncomeReport | null>(null);
+	let exporting = $state(false);
+	let exportError = $state<string | null>(null);
+
+	function rupees(v: number): string {
+		if (v >= 1e7) return t('₹{n} Cr', { n: (v / 1e7).toFixed(2) });
+		if (v >= 1e5) return t('₹{n} L', { n: (v / 1e5).toFixed(2) });
+		return `₹${Math.round(v).toLocaleString('en-IN')}`;
+	}
+
+	function buildReport(): ScenarioReport {
+		const dash = '—';
+		const irrigated = irrigatedAllocations.map((a) => getCrop(a.cropId));
+		const crops: Table = {
+			columns: [
+				{ label: t('Crop') },
+				{ label: t('Share'), width: 18 },
+				{ label: t('Acres'), width: 20 },
+				{ label: t('Months'), width: 22 },
+				{ label: t('m³ per acre'), width: 26 },
+				{ label: t('Water (m³)'), width: 30 }
+			],
+			rows: allocations.map((a) => {
+				const crop = getCrop(a.cropId);
+				const fallow = crop.id === 'fallow';
+				const months = crop.row.monthM3PerAcre.filter((v) => v !== null).length;
+				return {
+					color: crop.color,
+					cells: [
+						t(crop.name),
+						`${a.pct.toFixed(1)}%`,
+						((totalAcreage * a.pct) / 100).toFixed(1),
+						fallow ? dash : String(months),
+						fallow ? dash : fmt(cropTotalM3PerAcre(crop.row)),
+						fallow ? dash : fmt(cropSeasonalM3(a))
+					]
+				};
+			}),
+			totalRow: {
+				cells: [t('Total'), `${totalPct.toFixed(1)}%`, ((totalAcreage * totalPct) / 100).toFixed(1), '', '', fmt(totalSeasonalM3)]
+			}
+		};
+
+		const peak = overallMonths.find((m) => m.waterM3 === peakMonthM3);
+		const report: ScenarioReport = {
+			fileName: `crop-water-scenario-${startDate}.pdf`,
+			title: t('Crop water scenario'),
+			subtitle: `${t('Crop Water Calculator')} · ${t('Created {date}', { date: dateLabel(defaultStartDate()) })}`,
+			inputs: [
+				[t('Start / sowing date'), dateLabel(startDate)],
+				[t('Total acreage'), t('{n} acres', { n: totalAcreage })],
+				[t('District (prices & yields)'), market.district ? `${placeName(market.district.name)}, ${placeName(market.district.state)}` : t('Not chosen')]
+			],
+			sharesTitle: t('Crop shares'),
+			shares: allocations.map((a) => ({ name: t(getCrop(a.cropId).name), color: getCrop(a.cropId).color, pct: a.pct })),
+			cropsTitle: t('Crops and water'),
+			crops,
+			summary: [
+				[t('Total water need'), `${fmt(totalSeasonalM3)} m³`],
+				[t('Peak month'), peak ? `${monthLabel(peak.calendarMonth, peak.calendarYear)} · ${fmt(peak.waterM3)} m³` : dash]
+			],
+			warning: !isValid && totalPct > 0.1
+				? totalPct < 100
+					? t('{pct}% unallocated: the water estimate covers the allocated area only.', { pct: remaining.toFixed(1) })
+					: t('The total is over 100%. Adjust the percentages above.')
+				: undefined,
+			footer: `${t('Estimates only; income is gross, before costs.')} · WELL Labs · ai.welllabs.org`,
+			pageLabel: (n, total) => t('Page {n} of {total}', { n, total })
+		};
+
+		if (overallMonths.length && irrigated.length) {
+			report.months = {
+				title: t('Month-wise water requirement (m³)'),
+				subtitle: t('Each crop month is 30 days from the sowing date ({date}), split across the calendar months it covers. Values are cubic metres (m³).', { date: dateLabel(startDate) }),
+				table: {
+					columns: [{ label: t('Month'), width: 34 }, ...irrigated.map((c) => ({ label: t(c.name) })), { label: t('Total'), width: 24 }],
+					rows: overallMonths.map((m) => ({
+						cells: [
+							monthLabel(m.calendarMonth, m.calendarYear),
+							...irrigated.map((c) => {
+								const v = m.byCrop.get(c.id);
+								return v ? fmt(v) : dash;
+							}),
+							fmt(m.waterM3)
+						]
+					})),
+					totalRow: { cells: [t('Season total'), ...irrigatedAllocations.map((a) => fmt(cropSeasonalM3(a))), fmt(totalSeasonalM3)] }
+				}
+			};
+		}
+
+		const inc = incomeReport;
+		if (inc && inc.rows.length) {
+			const own = inc.rows.some((r) => r.ownYield || r.ownPrice);
+			report.income = {
+				title: t('Income at mandi prices'),
+				subtitle: `${t('Prices and yields for')} ${inc.district}. ${t('Income = acres × yield (q/acre) × mandi price (₹/q). Gross, before costs.')}`,
+				table: {
+					columns: [
+						{ label: t('Crop') },
+						{ label: t('Acres'), width: 18 },
+						{ label: t('Yield (q/acre)'), width: 26 },
+						{ label: t('Price (₹/q)'), width: 24 },
+						{ label: t('Income'), width: 26 },
+						{ label: t('₹ per acre'), width: 24 }
+					],
+					rows: inc.rows.map((r) => ({
+						color: r.color,
+						cells: [
+							r.name,
+							r.acres.toFixed(1),
+							r.yieldQac != null ? `${r.yieldQac.toFixed(2)}${r.ownYield ? '*' : ''}` : dash,
+							r.price != null ? `${Math.round(r.price).toLocaleString('en-IN')}${r.ownPrice ? '*' : ''}` : dash,
+							r.income != null ? rupees(r.income) : dash,
+							r.income != null && r.acres > 0 ? `₹${Math.round(r.income / r.acres).toLocaleString('en-IN')}` : dash
+						]
+					})),
+					totalRow: {
+						cells: [
+							t('Total'),
+							inc.total.acres.toFixed(1),
+							'',
+							'',
+							rupees(inc.total.income),
+							inc.total.acres > 0 ? `₹${Math.round(inc.total.income / inc.total.acres).toLocaleString('en-IN')}` : dash
+						]
+					}
+				},
+				notes: [
+					...(inc.total.water > 0 ? [t('{amount} per m³ of water', { amount: `₹${Math.round(inc.total.income / inc.total.water).toLocaleString('en-IN')}` })] : []),
+					...(own ? [t('* your figure')] : []),
+					...(inc.total.unpriced ? [inc.total.unpriced === 1 ? t('1 crop without a price or yield.') : t('{n} crops without a price or yield.', { n: inc.total.unpriced })] : []),
+					t('Price: median Agmarknet modal price of the last {n} days, district else state else India. Yield: DES median over recent years (kapas for cotton, paddy for rice). Edit either to use your own figure.', { n: 30 })
+				]
+			};
+		} else if (irrigated.length) {
+			report.incomeMissing = { title: t('Income at mandi prices'), text: t('Pick a district at the top to price this crop mix.') };
+		}
+		return report;
+	}
+
+	async function downloadPdf() {
+		exporting = true;
+		exportError = null;
+		try {
+			const { exportScenarioPdf } = await import('$lib/scenarioPdf');
+			await exportScenarioPdf(buildReport());
+		} catch (e) {
+			console.error(e);
+			exportError = t('Could not make the PDF.');
+		} finally {
+			exporting = false;
 		}
 	}
 
@@ -278,107 +436,104 @@
 	}
 </script>
 
-<svelte:window onmousemove={onWindowMouseMove} onmouseup={onWindowMouseUp} />
+<svelte:window onpointermove={onWindowPointerMove} onpointerup={onWindowPointerUp} onpointercancel={onWindowPointerUp} />
 
 <div>
-	<div class="border-b border-slate-200 bg-white px-6 py-4">
-		<div class="mx-auto max-w-7xl">
-			<div class="flex flex-wrap items-end justify-between gap-4">
-				<p class="text-sm text-slate-500">
-					Allocate acreage and estimate water from the sowing start date, month by month.
-				</p>
-				<div class="flex flex-wrap items-center gap-5">
-					<div class="flex flex-col gap-1">
-						<label for="start-date" class="text-xs font-medium text-slate-500">Start / sowing date</label>
-						<input
-							id="start-date"
-							type="date"
-							bind:value={startDate}
-							class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-						/>
-					</div>
+	<div class="border-b border-slate-200 bg-white px-4 py-4 sm:px-6">
+		<div class="mx-auto flex max-w-7xl flex-col gap-3 lg:flex-row lg:items-end lg:justify-between lg:gap-4">
+			<p class="text-sm text-slate-500">
+				{t('Allocate acreage and estimate water from the sowing start date, month by month.')}
+			</p>
+			<div class="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end sm:gap-5">
+				<div class="flex min-w-0 flex-col gap-1">
+					<label for="start-date" class="text-xs font-medium text-slate-500">{t('Start / sowing date')}</label>
+					<input
+						id="start-date"
+						type="date"
+						bind:value={startDate}
+						class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 sm:py-1.5"
+					/>
+				</div>
 
-					<div class="flex flex-col gap-1">
-						<label for="income-district" class="text-xs font-medium text-slate-500">District (prices &amp; yields)</label>
+				<div class="flex min-w-0 flex-col gap-1 sm:order-last">
+					<label for="acreage" class="text-xs font-medium text-slate-500">{t('Total acreage')}</label>
+					<div class="flex items-center gap-1.5">
 						<input
-							id="income-district"
-							list="cropcalc-districts"
-							value={market.query}
-							oninput={(e) => market.setQuery(e.currentTarget.value)}
-							placeholder="Search a district…"
-							class="w-64 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+							id="acreage"
+							type="number"
+							inputmode="decimal"
+							min="0"
+							step="1"
+							bind:value={totalAcreage}
+							class="w-full min-w-0 rounded-lg border border-slate-300 px-3 py-2 text-right text-sm font-medium focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 sm:w-28 sm:py-1.5"
 						/>
-						<datalist id="cropcalc-districts">
-							{#each market.districts as d (d.id)}<option value={districtLabel(d)}></option>{/each}
-						</datalist>
+						<span class="text-sm text-slate-500">{t('acres')}</span>
 					</div>
+				</div>
 
-					<div class="flex flex-col gap-1">
-						<label for="acreage" class="text-xs font-medium text-slate-500">Total Acreage</label>
-						<div class="flex items-center gap-1.5">
-							<input
-								id="acreage"
-								type="number"
-								min="0"
-								step="1"
-								bind:value={totalAcreage}
-								class="w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-right text-sm font-medium focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-							/>
-							<span class="text-sm text-slate-500">acres</span>
-						</div>
-					</div>
+				<div class="col-span-2 flex min-w-0 flex-col gap-1">
+					<label for="income-district" class="text-xs font-medium text-slate-500">{t('District (prices & yields)')}</label>
+					<input
+						id="income-district"
+						list="cropcalc-districts"
+						value={market.query}
+						oninput={(e) => market.setQuery(e.currentTarget.value)}
+						placeholder={t('Search a district…')}
+						class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 sm:w-64 sm:py-1.5"
+					/>
+					<datalist id="cropcalc-districts">
+						<!-- The value stays English (it is what the list matches); the label adds the Kannada name when known -->
+						{#each market.districts as d (d.id)}<option value={districtLabel(d)}>{placeName(d.name) !== d.name ? `${placeName(d.name)}, ${placeName(d.state)}` : ''}</option>{/each}
+					</datalist>
 				</div>
 			</div>
 		</div>
 	</div>
 
-	<div class="mx-auto max-w-7xl px-6 py-6">
+	<div class="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6">
 		{#if loadError}
 			<div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
 				{loadError}
 			</div>
 		{:else if cropDefs.length === 0}
-			<p class="text-sm text-slate-500">Loading crop water data…</p>
+			<p class="text-sm text-slate-500">{t('Loading crop water data…')}</p>
 		{:else}
-			<div class="flex gap-6">
-				<aside class="w-44 shrink-0">
-					<h2 class="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Crops</h2>
+			<div class="flex flex-col gap-5 lg:flex-row lg:gap-6">
+				<aside class="lg:w-48 lg:shrink-0">
+					<h2 class="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500 lg:mb-3">{t('Crops')}</h2>
 					<p class="mb-3 text-xs leading-relaxed text-slate-400">
-						Click or drag onto the bar to add.
+						{t('Tap a crop to add it, or drag it onto the bar.')}
 					</p>
 
-					<div class="space-y-1.5">
+					<div class="flex flex-wrap gap-1.5 lg:flex-col lg:flex-nowrap">
 						{#each cropDefs as crop}
 							{@const added = allocations.some((a) => a.cropId === crop.id)}
-							<div
+							<button
+								type="button"
 								draggable="true"
-								role="button"
-								tabindex="0"
 								ondragstart={(e) => onPaletteDragStart(e, crop.id)}
-								onclick={() => addCrop(crop.id)}
-								onkeydown={(e) => e.key === 'Enter' && addCrop(crop.id)}
-								class="flex cursor-grab select-none items-center gap-2.5 rounded-lg border px-3 py-2 transition-all active:cursor-grabbing
+								onclick={() => (added ? removeCrop(crop.id) : addCrop(crop.id))}
+								aria-pressed={added}
+								title={added ? t('Remove {crop}', { crop: t(crop.name) }) : t('Add {crop}', { crop: t(crop.name) })}
+								class="flex select-none items-center gap-2 rounded-full border px-3 py-1.5 text-left transition-all lg:w-full lg:cursor-grab lg:gap-2.5 lg:rounded-lg lg:py-2 lg:active:cursor-grabbing
 								{added
-									? 'cursor-default border-slate-100 bg-slate-50 opacity-40'
+									? 'border-emerald-200 bg-emerald-50 lg:border-slate-100 lg:bg-slate-50 lg:opacity-50'
 									: 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'}"
 							>
-								<span
-									class="h-2.5 w-2.5 shrink-0 rounded-full"
-									style="background-color: {crop.color}"
-								></span>
-								<div class="min-w-0 flex-1">
-									<div class="truncate text-xs font-medium text-slate-800">{crop.name}</div>
-									{#if crop.id === 'fallow'}
-										<div class="text-xs text-slate-400">No water req.</div>
-									{:else}
-										<div class="text-xs text-slate-400">
-											{crop.row.monthM3PerAcre.filter((v) => v !== null).length} months ·
-											{fmt(cropTotalM3PerAcre(crop.row))} m³/ac
-										</div>
-									{/if}
-								</div>
+								<span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {crop.color}"></span>
+								<span class="min-w-0 flex-1">
+									<span class="block text-xs font-medium text-slate-800 lg:truncate">{t(crop.name)}</span>
+									<span class="hidden text-xs text-slate-400 lg:block">
+										{#if crop.id === 'fallow'}
+											{t('No water needed')}
+										{:else}
+											{t('{n} months', { n: crop.row.monthM3PerAcre.filter((v) => v !== null).length })} ·
+											{t('{n} m³/ac', { n: fmt(cropTotalM3PerAcre(crop.row)) })}
+										{/if}
+									</span>
+								</span>
 								{#if added}
-									<svg class="h-3 w-3 shrink-0 text-emerald-500" viewBox="0 0 20 20" fill="currentColor">
+									<svg class="h-3 w-3 shrink-0 text-emerald-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
 										<path
 											fill-rule="evenodd"
 											d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
@@ -386,15 +541,15 @@
 										/>
 									</svg>
 								{/if}
-							</div>
+							</button>
 						{/each}
 					</div>
 				</aside>
 
 				<div class="min-w-0 flex-1">
-					<div class="mb-2 flex items-center justify-between">
-						<div class="flex items-center gap-2">
-							<span class="text-sm font-medium text-slate-700">Allocation Bar</span>
+					<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+						<div class="flex flex-wrap items-center gap-2">
+							<span class="text-sm font-medium text-slate-700">{t('Allocation bar')}</span>
 							{#if totalPct > 0.01}
 								<span
 									class="rounded-full px-2 py-0.5 text-xs font-medium
@@ -404,24 +559,26 @@
 											? 'bg-red-50 text-red-700'
 											: 'bg-amber-50 text-amber-700'}"
 								>
-									{totalPct.toFixed(1)}% allocated{#if !isValid && remaining > 0.05}
-										· {remaining.toFixed(1)}% free{/if}
+									{t('{pct}% allocated', { pct: totalPct.toFixed(1) })}{#if !isValid && remaining > 0.05}
+										· {t('{pct}% free', { pct: remaining.toFixed(1) })}{/if}
 								</span>
 							{/if}
 						</div>
 						{#if allocations.length > 0}
 							<div class="flex gap-2">
 								<button
+									type="button"
 									onclick={distributeEvenly}
-									class="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+									class="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 sm:py-1"
 								>
-									Distribute evenly
+									{t('Distribute evenly')}
 								</button>
 								<button
+									type="button"
 									onclick={clearAll}
-									class="rounded-md border border-red-100 bg-white px-2.5 py-1 text-xs font-medium text-red-500 hover:bg-red-50"
+									class="rounded-md border border-red-100 bg-white px-2.5 py-1.5 text-xs font-medium text-red-500 hover:bg-red-50 sm:py-1"
 								>
-									Clear all
+									{t('Clear all')}
 								</button>
 							</div>
 						{/if}
@@ -430,11 +587,11 @@
 					<div
 						bind:this={barEl}
 						role="region"
-						aria-label="Crop allocation drop zone"
+						aria-label={t('Crop allocation drop zone')}
 						ondragover={onBarDragOver}
 						ondragleave={onBarDragLeave}
 						ondrop={onBarDrop}
-						class="relative flex h-20 w-full overflow-hidden rounded-2xl border-2 transition-colors duration-150
+						class="relative flex h-16 w-full overflow-hidden rounded-2xl border-2 transition-colors duration-150 sm:h-20
 						{isDragOver
 							? 'border-blue-400 bg-blue-50'
 							: allocations.length === 0
@@ -442,9 +599,9 @@
 								: 'border-transparent'}"
 					>
 						{#if allocations.length === 0}
-							<div class="flex w-full items-center justify-center">
+							<div class="flex w-full items-center justify-center px-3 text-center">
 								<p class="text-sm text-slate-400">
-									{isDragOver ? 'Drop to add →' : 'Drag crops here to start planning'}
+									{isDragOver ? t('Drop to add') : t('Add crops to start planning')}
 								</p>
 							</div>
 						{:else}
@@ -456,10 +613,10 @@
 										? '0ms'
 										: '120ms'} ease;"
 								>
-									{#if alloc.pct > 6}
-										<div class="pointer-events-none select-none text-center">
+									{#if alloc.pct > 9}
+										<div class="pointer-events-none min-w-0 select-none text-center">
 											<div class="truncate px-1 text-xs font-semibold leading-tight text-white/95">
-												{crop.name}
+												{t(crop.name)}
 											</div>
 											<div class="text-xs text-white/75">{alloc.pct.toFixed(1)}%</div>
 										</div>
@@ -468,12 +625,9 @@
 							{/each}
 
 							{#if remaining > 0.5}
-								<div
-									class="flex h-full shrink-0 items-center justify-center bg-slate-200"
-									style="width: {remaining}%"
-								>
-									{#if remaining > 8}
-										<span class="text-xs text-slate-500">{remaining.toFixed(1)}% free</span>
+								<div class="flex h-full shrink-0 items-center justify-center bg-slate-200" style="width: {remaining}%">
+									{#if remaining > 12}
+										<span class="text-xs text-slate-500">{t('{pct}% free', { pct: remaining.toFixed(1) })}</span>
 									{/if}
 								</div>
 							{/if}
@@ -482,14 +636,12 @@
 								{#if i < allocations.length - 1}
 									<div
 										role="separator"
-										aria-label="Resize handle"
-										class="absolute top-0 z-10 h-full w-2 cursor-col-resize hover:bg-white/20"
-										style="left: calc({cumulativePct(i)}% - 4px)"
-										onmousedown={(e) => onDividerMouseDown(e, i)}
+										aria-label={t('Resize handle')}
+										class="absolute top-0 z-10 h-full w-5 -translate-x-1/2 cursor-col-resize touch-none hover:bg-white/20 sm:w-2"
+										style="left: {cumulativePct(i)}%"
+										onpointerdown={(e) => onDividerPointerDown(e, i)}
 									>
-										<div
-											class="absolute left-1/2 top-2 h-[calc(100%-1rem)] w-0.5 -translate-x-1/2 rounded-full bg-white/50"
-										></div>
+										<div class="absolute left-1/2 top-2 h-[calc(100%-1rem)] w-0.5 -translate-x-1/2 rounded-full bg-white/70"></div>
 									</div>
 								{/if}
 							{/each}
@@ -498,7 +650,7 @@
 
 					{#if allocations.length > 1}
 						<p class="mt-1.5 text-xs text-slate-400">
-							Drag the dividers in the bar to resize, or edit percentages in the rows below.
+							{t('Drag the dividers in the bar to resize, or edit the percentages below.')}
 						</p>
 					{/if}
 
@@ -508,65 +660,61 @@
 								{@const crop = getCrop(alloc.cropId)}
 								{@const acres = (totalAcreage * alloc.pct) / 100}
 								{@const waterM3 = cropSeasonalM3(alloc)}
-								<div
-									class="flex items-center gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3"
-								>
-									<span
-										class="h-4 w-4 shrink-0 rounded-full"
-										style="background-color: {crop.color}"
-									></span>
+								<div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white px-3 py-3 sm:flex-nowrap sm:gap-4 sm:px-4">
+									<span class="h-4 w-4 shrink-0 rounded-full" style="background-color: {crop.color}"></span>
 
 									<div class="min-w-0 flex-1">
-										<div class="text-sm font-medium text-slate-900">{crop.name}</div>
+										<div class="text-sm font-medium text-slate-900">{t(crop.name)}</div>
 										<div class="text-xs text-slate-400">
 											{#if crop.id === 'fallow'}
-												No irrigation requirement
+												{t('No irrigation requirement')}
 											{:else}
-												From {startDate} ·
-												{crop.row.monthM3PerAcre.filter((v) => v !== null).length} months
+												{t('From {date}', { date: dateLabel(startDate) })} ·
+												{t('{n} months', { n: crop.row.monthM3PerAcre.filter((v) => v !== null).length })}
 											{/if}
 										</div>
 									</div>
 
-									<div class="flex items-center gap-1">
-										<input
-											type="number"
-											min="0"
-											max="100"
-											step="0.1"
-											value={alloc.pct}
-											onchange={(e) =>
-												updatePct(alloc.cropId, parseFloat((e.target as HTMLInputElement).value))}
-											oninput={(e) =>
-												updatePct(alloc.cropId, parseFloat((e.target as HTMLInputElement).value))}
-											class="w-16 rounded-md border border-slate-300 px-2 py-1 text-center text-sm font-medium focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-										/>
-										<span class="text-sm text-slate-400">%</span>
-									</div>
+									<div class="order-1 flex w-full items-center justify-between gap-3 pl-7 sm:order-none sm:w-auto sm:justify-end sm:gap-4 sm:pl-0">
+										<div class="flex items-center gap-1">
+											<input
+												type="number"
+												inputmode="decimal"
+												min="0"
+												max="100"
+												step="0.1"
+												value={alloc.pct}
+												aria-label={t('Share of {crop}, percent', { crop: t(crop.name) })}
+												onchange={(e) => updatePct(alloc.cropId, parseFloat((e.target as HTMLInputElement).value))}
+												oninput={(e) => updatePct(alloc.cropId, parseFloat((e.target as HTMLInputElement).value))}
+												class="w-16 rounded-md border border-slate-300 px-2 py-1.5 text-center text-sm font-medium focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 sm:py-1"
+											/>
+											<span class="text-sm text-slate-400">%</span>
+										</div>
 
-									<div class="w-20 text-right">
-										<div class="text-sm font-semibold text-slate-800">{acres.toFixed(1)}</div>
-										<div class="text-xs text-slate-400">acres</div>
-									</div>
+										<div class="text-right sm:w-20">
+											<div class="text-sm font-semibold text-slate-800">{acres.toFixed(1)}</div>
+											<div class="text-xs text-slate-400">{t('acres')}</div>
+										</div>
 
-									<div class="w-32 text-right">
-										{#if crop.id !== 'fallow'}
-											<div class="text-sm font-semibold text-sky-700">{fmt(waterM3)} m³</div>
-											<div class="text-xs text-slate-400">
-												{fmt(cropTotalM3PerAcre(crop.row))} m³/ac
-											</div>
-										{:else}
-											<div class="text-sm text-slate-400">—</div>
-											<div class="text-xs text-slate-400">no water req.</div>
-										{/if}
+										<div class="text-right sm:w-32">
+											{#if crop.id !== 'fallow'}
+												<div class="text-sm font-semibold text-sky-700">{fmt(waterM3)} m³</div>
+												<div class="text-xs text-slate-400">{t('{n} m³/ac', { n: fmt(cropTotalM3PerAcre(crop.row)) })}</div>
+											{:else}
+												<div class="text-sm text-slate-400">—</div>
+												<div class="text-xs text-slate-400">{t('No water needed')}</div>
+											{/if}
+										</div>
 									</div>
 
 									<button
+										type="button"
 										onclick={() => removeCrop(alloc.cropId)}
-										aria-label="Remove {crop.name}"
-										class="ml-1 rounded p-0.5 text-slate-300 transition-colors hover:text-red-500"
+										aria-label={t('Remove {crop}', { crop: t(crop.name) })}
+										class="rounded p-1 text-slate-300 transition-colors hover:text-red-500 sm:ml-1 sm:p-0.5"
 									>
-										<svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+										<svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
 											<path
 												fill-rule="evenodd"
 												d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
@@ -578,48 +726,59 @@
 							{/each}
 						</div>
 
-						<div class="mt-3 rounded-xl border border-slate-200 bg-white px-5 py-4">
+						<div class="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-4 sm:px-5">
 							<div class="flex flex-wrap items-center justify-between gap-4">
 								<div>
-									<div class="text-sm font-semibold text-slate-900">Total</div>
+									<div class="text-sm font-semibold text-slate-900">{t('Total')}</div>
 									<div class="mt-0.5 text-xs text-slate-400">
-										{allocations.length} crop{allocations.length !== 1 ? 's' : ''} · {totalAcreage} acres
-										· start {startDate}
+										{allocations.length === 1 ? t('1 crop') : t('{n} crops', { n: allocations.length })} ·
+										{t('{n} acres', { n: totalAcreage })} · {t('start {date}', { date: dateLabel(startDate) })}
 									</div>
 								</div>
-								<div class="flex gap-8">
+								<div class="flex gap-6 sm:gap-8">
 									<div class="text-right">
-										<div class="text-lg font-bold text-slate-800">{totalAcreage.toFixed(0)} ac</div>
-										<div class="text-xs text-slate-400">allocated {totalPct.toFixed(1)}%</div>
+										<div class="text-lg font-bold text-slate-800">{t('{n} ac', { n: totalAcreage.toFixed(0) })}</div>
+										<div class="text-xs text-slate-400">{t('{pct}% allocated', { pct: totalPct.toFixed(1) })}</div>
 									</div>
 									<div class="text-right">
 										<div class="text-lg font-bold text-sky-600">{fmt(totalSeasonalM3)} m³</div>
-										<div class="text-xs text-slate-400">total water need</div>
+										<div class="text-xs text-slate-400">{t('total water need')}</div>
 									</div>
 								</div>
 							</div>
 
-							{#if !isValid && totalPct > 0.1}
-								<div
-									class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700"
+							<div class="mt-3 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-3">
+								{#if exportError}<span class="text-xs text-red-600">{exportError}</span>{/if}
+								<button
+									type="button"
+									onclick={downloadPdf}
+									disabled={exporting}
+									class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
 								>
+									<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+										<path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" stroke-linecap="round" stroke-linejoin="round" />
+									</svg>
+									{exporting ? t('Preparing PDF…') : t('Download PDF')}
+								</button>
+							</div>
+
+							{#if !isValid && totalPct > 0.1}
+								<div class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
 									{totalPct < 100
-										? `${remaining.toFixed(1)}% unallocated — water estimate covers allocated area only.`
-										: 'Total exceeds 100%. Adjust percentages below.'}
+										? t('{pct}% unallocated: the water estimate covers the allocated area only.', { pct: remaining.toFixed(1) })
+										: t('The total is over 100%. Adjust the percentages above.')}
 								</div>
 							{/if}
 						</div>
 
-						<PlannerIncome crops={incomeCrops} {market} />
+						<PlannerIncome crops={incomeCrops} {market} bind:report={incomeReport} />
 
 						{#if overallMonths.length > 0}
 							<div class="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-								<div class="border-b border-slate-100 px-5 py-3">
-									<h3 class="text-sm font-semibold text-slate-800">
-										Month-wise Water Requirement (m³)
-									</h3>
+								<div class="border-b border-slate-100 px-4 py-3 sm:px-5">
+									<h3 class="text-sm font-semibold text-slate-800">{t('Month-wise water requirement (m³)')}</h3>
 									<p class="mt-0.5 text-xs text-slate-400">
-										Each crop month is 30 days from the sowing date ({startDate}), split across the calendar months it covers. Values are cubic metres (m³).
+										{t('Each crop month is 30 days from the sowing date ({date}), split across the calendar months it covers. Values are cubic metres (m³).', { date: dateLabel(startDate) })}
 									</p>
 								</div>
 
@@ -627,28 +786,22 @@
 									<table class="w-full text-xs">
 										<thead>
 											<tr class="border-b border-slate-100 bg-slate-50">
-												<th
-													class="sticky left-0 bg-slate-50 px-4 py-2.5 text-left font-semibold text-slate-600"
-													>Month</th
-												>
+												<th class="sticky left-0 z-[1] bg-slate-50 px-3 py-2.5 text-left font-semibold text-slate-600 sm:px-4">{t('Month')}</th>
 												{#each irrigatedAllocations as alloc}
 													{@const crop = getCrop(alloc.cropId)}
-													<th class="px-3 py-2.5 text-right font-semibold" style="color: {crop.color}">
-														{crop.name}
+													<th class="whitespace-nowrap px-3 py-2.5 text-right font-semibold" style="color: {crop.color}">
+														{t(crop.name)}
 													</th>
 												{/each}
-												<th class="px-4 py-2.5 text-right font-semibold text-slate-700">Total</th>
+												<th class="px-3 py-2.5 text-right font-semibold text-slate-700 sm:px-4">{t('Total')}</th>
 											</tr>
 										</thead>
 										<tbody>
 											{#each overallMonths as month}
-												{@const barWidth =
-													peakMonthM3 > 0 ? (month.waterM3 / peakMonthM3) * 100 : 0}
+												{@const barWidth = peakMonthM3 > 0 ? (month.waterM3 / peakMonthM3) * 100 : 0}
 												<tr class="border-b border-slate-50 hover:bg-slate-50/60">
-													<td
-														class="sticky left-0 bg-white px-4 py-2.5 font-medium text-slate-700"
-													>
-														{formatCalendarMonth(month.calendarMonth, month.calendarYear)}
+													<td class="sticky left-0 z-[1] whitespace-nowrap bg-white px-3 py-2.5 font-medium text-slate-700 sm:px-4">
+														{monthLabel(month.calendarMonth, month.calendarYear)}
 													</td>
 													{#each irrigatedAllocations as alloc}
 														{@const m3 = month.byCrop.get(alloc.cropId) ?? 0}
@@ -656,15 +809,10 @@
 															{m3 > 0 ? fmt(m3) : '—'}
 														</td>
 													{/each}
-													<td
-														class="px-4 py-2.5 text-right font-semibold tabular-nums text-slate-800"
-													>
+													<td class="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-800 sm:px-4">
 														<div class="flex items-center justify-end gap-2">
-															<div class="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100">
-																<div
-																	class="h-full rounded-full bg-sky-500"
-																	style="width: {barWidth.toFixed(1)}%"
-																></div>
+															<div class="hidden h-1.5 w-20 overflow-hidden rounded-full bg-slate-100 sm:block">
+																<div class="h-full rounded-full bg-sky-500" style="width: {barWidth.toFixed(1)}%"></div>
 															</div>
 															{fmt(month.waterM3)}
 														</div>
@@ -672,16 +820,14 @@
 												</tr>
 											{/each}
 											<tr class="border-t-2 border-slate-200 bg-slate-50 font-semibold">
-												<td class="sticky left-0 bg-slate-50 px-4 py-3 text-slate-800"
-													>Season Total</td
-												>
+												<td class="sticky left-0 z-[1] whitespace-nowrap bg-slate-50 px-3 py-3 text-slate-800 sm:px-4">{t('Season total')}</td>
 												{#each irrigatedAllocations as alloc}
 													{@const crop = getCrop(alloc.cropId)}
 													<td class="px-3 py-3 text-right tabular-nums" style="color: {crop.color}">
 														{fmt(cropSeasonalM3(alloc))}
 													</td>
 												{/each}
-												<td class="px-4 py-3 text-right tabular-nums text-slate-900">
+												<td class="px-3 py-3 text-right tabular-nums text-slate-900 sm:px-4">
 													{fmt(totalSeasonalM3)}
 												</td>
 											</tr>

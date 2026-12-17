@@ -8,6 +8,7 @@
 	import { downloadGpkg, exportGpkgWithWaterData, waterExportFileName } from '$lib/gpkgExporter';
 	import { downloadCropSummaryCsv, summarizeByCrop } from '$lib/regionBudget';
 	import { fmt } from './format';
+	import { t } from '$lib/i18n.svelte';
 
 	interface Props {
 		processed: ProcessedGeoJson;
@@ -63,17 +64,17 @@
 
 	const exports = $derived([
 		...extraExports,
-		{ label: 'Crop summary (CSV)', run: () => downloadCropSummaryCsv(summarizeByCrop(processed), exportName, seasonKey) },
-		{ label: 'Plots with monthly water (CSV)', run: () => downloadCsv(processed, exportName) },
+		{ label: t('Crop summary (CSV)'), run: () => downloadCropSummaryCsv(summarizeByCrop(processed), exportName, seasonKey) },
+		{ label: t('Plots with monthly water (CSV)'), run: () => downloadCsv(processed, exportName) },
 		{
-			label: 'Plots with geometry (GPKG)',
+			label: t('Plots with geometry (GPKG)'),
 			run: async () => downloadGpkg(await exportGpkgWithWaterData(processed, tableName), waterExportFileName(exportName))
 		}
 	]);
 </script>
 
 <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-	<div class="flex flex-wrap gap-2" role="tablist" aria-label="Water budget view">
+	<div class="flex flex-wrap gap-2" role="tablist" aria-label={t('Water budget view')}>
 		{#each [{ id: 'overall', label: 'Overall' }, { id: 'group', label: 'Crop level' }, { id: 'plot', label: 'Individual plots' }] as tab}
 			<button
 				type="button"
@@ -83,7 +84,7 @@
 				class="rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors
 				{viewMode === tab.id ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}"
 			>
-				{tab.label}
+				{t(tab.label)}
 			</button>
 		{/each}
 	</div>
@@ -98,7 +99,7 @@
 			}}
 			disabled={exporting}
 		>
-			{exporting ? 'Exporting…' : 'Export'}
+			{exporting ? t('Exporting…') : t('Export')}
 			<svg class="h-4 w-4 transition-transform {menuOpen ? 'rotate-180' : ''}" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
 				<path
 					fill-rule="evenodd"
@@ -108,7 +109,7 @@
 			</svg>
 		</button>
 		{#if menuOpen}
-			<div class="absolute right-0 z-[1000] mt-1 min-w-[15rem] overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+			<div class="absolute right-0 z-[1000] mt-1 w-[min(15rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
 				{#each exports as item}
 					<button type="button" class="block w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50" onclick={() => run(item.run)}>
 						{item.label}
@@ -120,10 +121,10 @@
 					onclick={() => run(() => downloadPdf(processed, exportName, { viewMode, groupByColumn: 'crop' }))}
 					disabled={plotPdfBlocked}
 					title={plotPdfBlocked
-						? `Plot PDFs are one page per plot; switch to Overall or Crop level for ${fmt(processed.features.length)} plots`
+						? t('Plot PDFs are one page per plot; switch to Overall or Crop level for {n} plots', { n: fmt(processed.features.length) })
 						: ''}
 				>
-					{viewMode === 'plot' ? 'Plot report' : viewMode === 'group' ? 'Crop level report' : 'Overall report'} (PDF)
+					{t(viewMode === 'plot' ? 'Plot report (PDF)' : viewMode === 'group' ? 'Crop level report (PDF)' : 'Overall report (PDF)')}
 				</button>
 			</div>
 		{/if}

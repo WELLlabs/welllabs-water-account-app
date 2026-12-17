@@ -22,6 +22,7 @@ from .gapi_crops import router as gapi_crops_router
 from .hydro import router as hydro_router
 from .layers import router as layers_router
 from .raw_crops import router as raw_crops_router
+from .translate import router as translate_router
 from .qgz_builder import build_qgz
 
 # Chunked uploads land here (each chunk stays under nginx's default 1m limit)
@@ -45,6 +46,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(translate_router)
 app.include_router(agri_router)
 app.include_router(aois_router)
 app.include_router(boundaries_router)

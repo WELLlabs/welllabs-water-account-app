@@ -2,6 +2,7 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { CellTotals } from '$lib/regionBudget';
 	import { fmt, fmtAcres } from './format';
+	import { t } from '$lib/i18n.svelte';
 
 	interface Props {
 		cells: CellTotals[];
@@ -83,7 +84,7 @@
 				style(c, c.id === selected)
 			);
 			poly.bindTooltip(
-				`<strong>${fmt(c.m3)} m³</strong><br>${fmtAcres(c.acres)} ac of farm plots · ${fmt(c.plots)} plots<br><span style="color:#64748b">Click for plot-level detail</span>`,
+				`<strong>${fmt(c.m3)} m³</strong><br>${t('{acres} ac of farm plots · {plots} plots', { acres: fmtAcres(c.acres), plots: fmt(c.plots) })}<br><span style="color:#64748b">${t('Click for plot-level detail')}</span>`,
 				{ sticky: true }
 			);
 			poly.on('click', () => onSelect(c.id === untrack(() => selectedId) ? null : c.id));
@@ -118,7 +119,7 @@
 	<div bind:this={container} class="h-full w-full"></div>
 	{#if breaks.length}
 		<div class="pointer-events-none absolute bottom-3 left-3 z-[500] rounded-lg border border-slate-200 bg-white/95 p-2.5 text-xs shadow">
-			<p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Water need per cell (m³)</p>
+			<p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">{t('Water need per cell (m³)')}</p>
 			<ul class="space-y-1">
 				{#each PALETTE as color, i}
 					<li class="flex items-center gap-2">
@@ -136,7 +137,7 @@
 				{/each}
 				<li class="flex items-center gap-2">
 					<span class="h-3 w-4 rounded-sm border border-black/10" style="background: {EMPTY}; opacity: 0.5"></span>
-					<span class="text-slate-600">No budgeted crops</span>
+					<span class="text-slate-600">{t('No budgeted crops')}</span>
 				</li>
 			</ul>
 		</div>

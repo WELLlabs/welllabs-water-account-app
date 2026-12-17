@@ -246,9 +246,10 @@
 		min-height: 0;
 	}
 
+	/* Start at 12rem and grow into spare height; the parent sizes itself from this */
 	.bp.fill .bp-list {
-		flex: 1;
-		height: auto;
+		flex: 1 1 auto;
+		height: 12rem;
 		min-height: 12rem;
 	}
 

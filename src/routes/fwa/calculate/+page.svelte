@@ -3,6 +3,8 @@
 	import { page } from '$app/state';
 	import ScenarioPlanner from '$lib/components/cropcalc/ScenarioPlanner.svelte';
 	import RegionWaterBudget from '$lib/components/cropcalc/RegionWaterBudget.svelte';
+	import LanguagePicker from '$lib/components/LanguagePicker.svelte';
+	import { t } from '$lib/i18n.svelte';
 
 	type Mode = 'planner' | 'budget';
 
@@ -26,23 +28,26 @@
 </script>
 
 <div class="min-h-screen bg-slate-50">
-	<div class="border-b border-slate-200 bg-white px-6 pt-5">
+	<div class="border-b border-slate-200 bg-white px-4 pt-4 sm:px-6 sm:pt-5">
 		<div class="mx-auto max-w-7xl">
-			<h1 class="text-2xl font-semibold text-slate-900">Crop Water Calculator</h1>
-			<div class="mt-4 flex gap-1" role="tablist" aria-label="Crop calculator mode">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<h1 class="text-xl font-semibold text-slate-900 sm:text-2xl">{t('Crop Water Calculator')}</h1>
+				<LanguagePicker />
+			</div>
+			<div class="mt-3 flex gap-1 sm:mt-4" role="tablist" aria-label={t('Crop calculator mode')}>
 				{#each TABS as tab}
 					<button
 						type="button"
 						role="tab"
 						aria-selected={mode === tab.id}
-						title={tab.hint}
+						title={t(tab.hint)}
 						onclick={() => select(tab.id)}
-						class="-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors
+						class="-mb-px flex-1 border-b-2 px-2 py-2.5 text-sm font-semibold transition-colors sm:flex-none sm:px-4
 						{mode === tab.id
 							? 'border-blue-600 text-blue-700'
 							: 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'}"
 					>
-						{tab.label}
+						{t(tab.label)}
 					</button>
 				{/each}
 			</div>

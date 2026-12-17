@@ -1358,11 +1358,12 @@
 		color: color-mix(in srgb, #00296b 60%, white);
 	}
 
+	/* Grow into spare height, but never shrink below the state, search and list
+	   (else the list spills over the selected-area card when the sidebar scrolls) */
 	.np-pick {
 		display: flex;
 		flex-direction: column;
-		flex: 1 0 16rem;
-		min-height: 16rem;
+		flex: 1 0 auto;
 	}
 
 	.np-chosen {
@@ -1378,6 +1379,7 @@
 	.np-chosen h2 {
 		margin: 0;
 		font-size: 1.2rem;
+		overflow-wrap: anywhere;
 	}
 
 	.np-facts {
@@ -1692,7 +1694,8 @@
 		}
 		.np,
 		.nq {
-			grid-template-columns: 1fr;
+			/* minmax(0, …) so a long area name cannot widen the page past the screen */
+			grid-template-columns: minmax(0, 1fr);
 			grid-template-rows: 22rem auto auto;
 			height: auto;
 		}
