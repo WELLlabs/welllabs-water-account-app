@@ -144,8 +144,10 @@
 			<h2>Getting started</h2>
 			<ol class="steps">
 				<li>
-					<strong>Choose an area.</strong> Search any of the 732 districts of India or a CWC major or medium irrigation
-					command area, or upload your own boundary as a Shapefile (zip or its parts), GeoJSON or GeoPackage. Areas
+					<strong>Choose an area.</strong> Pick a state, then one of its districts or a major or medium canal command
+					area. Command areas come from India-WRIS (CWC water resource projects and the older CWC layer) and the state
+					sources of Andhra Pradesh (APSAC), Karnataka (KGIS), Bihar (WRD and the National Hydrology Project GIS) and
+					West Bengal (river valley commands and WBADMIP minor-irrigation schemes), and each is labelled with its source. Or upload your own boundary as a Shapefile (zip or its parts), GeoJSON or GeoPackage. Areas
 					up to about 15,000 km² can be queried, and up to about 3° on a side for the satellite layers.
 				</li>
 				<li>

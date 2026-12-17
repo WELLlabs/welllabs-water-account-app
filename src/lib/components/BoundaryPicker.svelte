@@ -8,6 +8,15 @@
 		type?: string;
 		status?: string;
 		parts?: number;
+		/** Command areas: which archive the boundary comes from */
+		source?: string;
+		sourceLabel?: string;
+		/** The source in full, shown on hover */
+		sourceName?: string;
+		/** Culturable command area, hectares */
+		ccaHa?: number;
+		/** A short note from the source, e.g. the zone or the canal */
+		detail?: string;
 	}
 </script>
 
@@ -20,8 +29,10 @@
 		/** Area above which the explorer cannot query a boundary (S2 cell limit) */
 		maxKm2: number;
 		busy?: boolean;
-		/** Choose a state first, then search its districts */
+		/** Choose a state first, then search its items */
 		byState?: boolean;
+		/** What the list holds, for its hints, e.g. 'districts' */
+		noun?: string;
 		/** The id of the item in use, marked in the list */
 		selected?: string | null;
 		/** Let the list grow to fill its container instead of a fixed height */
@@ -29,7 +40,7 @@
 		onpick: (item: BoundaryItem, boundary: GeoJSON.FeatureCollection) => void | Promise<void>;
 	}
 
-	let { dataset, placeholder, maxKm2, busy = false, byState = false, selected = null, fill = false, onpick }: Props = $props();
+	let { dataset, placeholder, maxKm2, busy = false, byState = false, noun = 'districts', selected = null, fill = false, onpick }: Props = $props();
 
 	const LIMIT = 80;
 
@@ -50,7 +61,7 @@
 	const states = $derived([...new Set(items.map((i) => i.state).filter(Boolean))].sort((a, b) => a.localeCompare(b)));
 	/** The items in the chosen state, or all of them */
 	const pool = $derived(byState && stateSel ? items.filter((i) => i.state === stateSel) : items);
-	const haystacks = $derived(pool.map((i) => norm(`${i.name} ${i.district} ${i.state} ${i.type ?? ''} ${i.id}`)));
+	const haystacks = $derived(pool.map((i) => norm(`${i.name} ${i.district} ${i.state} ${i.type ?? ''} ${i.detail ?? ''} ${i.sourceLabel ?? ''} ${i.id}`)));
 
 	const matches = $derived.by(() => {
 		const tokens = norm(query).split(/\s+/).filter(Boolean);
@@ -66,7 +77,7 @@
 		}
 		return [...starts, ...out];
 	});
-	/** Every district of a chosen state fits; across India, the first LIMIT */
+	/** Every item of a chosen state fits; across India, the first LIMIT */
 	const limit = $derived(byState && stateSel ? Infinity : LIMIT);
 	const shown = $derived(matches.slice(0, limit));
 
@@ -124,10 +135,12 @@
 	function meta(i: BoundaryItem): string {
 		const parts = [];
 		if (i.district && i.district !== i.name) parts.push(i.district);
-		if (i.state) parts.push(i.state);
+		if (i.state && !byState) parts.push(i.state);
+		if (i.detail) parts.push(i.detail);
 		if (i.type) parts.push(i.type);
 		if (i.status) parts.push(i.status);
 		if (i.parts && i.parts > 1) parts.push(`${i.parts} parts`);
+		if (i.ccaHa) parts.push(`CCA ${i.ccaHa.toLocaleString('en-IN')} ha`);
 		return parts.join(' · ');
 	}
 
@@ -160,7 +173,7 @@
 		bind:this={inputEl}
 		bind:value={query}
 		type="search"
-		placeholder={needState ? 'Choose a state first' : byState ? `Search the districts of ${stateSel}` : placeholder}
+		placeholder={needState ? 'Choose a state first' : byState ? `Search the ${noun} of ${stateSel}` : placeholder}
 		disabled={loading || needState}
 		autocomplete="off"
 		spellcheck="false"
@@ -173,7 +186,7 @@
 	{#if loading}
 		<p class="bp-note">Loading the list…</p>
 	{:else if needState}
-		<div class="bp-list bp-wait">Choose a state above to see its districts.</div>
+		<div class="bp-list bp-wait">Choose a state above to see its {noun}.</div>
 	{:else}
 		<ul class="bp-list" id="bp-list-{dataset}" role="listbox" bind:this={listEl}>
 			{#each shown as item, i (item.id)}
@@ -192,6 +205,9 @@
 					<div class="bp-main">
 						<strong>{item.name}</strong>
 						<span>{meta(item)}</span>
+						{#if item.sourceLabel}
+							<span class="bp-src" title={`Source: ${item.sourceName || item.sourceLabel}`}>{item.sourceLabel}</span>
+						{/if}
 					</div>
 					<div class="bp-area">
 						{#if picking === item.id}
@@ -345,6 +361,18 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.bp-main .bp-src {
+		align-self: flex-start;
+		max-width: 100%;
+		margin-top: 0.2rem;
+		padding: 0.05rem 0.4rem;
+		border-radius: 999px;
+		background: color-mix(in srgb, #1b75e0 9%, white);
+		font-size: 0.64rem;
+		font-weight: 600;
+		color: color-mix(in srgb, #1b75e0 80%, #00296b);
 	}
 
 	.bp-area {

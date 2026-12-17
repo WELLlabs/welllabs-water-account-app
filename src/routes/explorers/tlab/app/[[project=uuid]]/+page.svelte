@@ -50,7 +50,7 @@
 			key: 'commands',
 			title: 'Canal command area',
 			short: 'Canal command',
-			text: 'Search CWC major and medium irrigation command areas.'
+			text: 'Major and medium irrigation command areas from India-WRIS and state WRIS archives. Each shows its source.'
 		},
 		{ key: 'upload', title: 'Uploaded boundary', short: 'Upload', text: 'A shapefile, GeoJSON or GeoPackage of your own area.' }
 	];
@@ -76,6 +76,8 @@
 	let pickedSource = $state<string>('districts');
 	/** The list item behind the current region, marked in the picker */
 	let pickedId = $state<string | null>(null);
+	/** Which archive a picked canal command comes from, shown with it */
+	let pickedFrom = $state<string | null>(null);
 	/** The open project (its UUID is in the URL), or null for an unsaved boundary */
 	let projectId = $state<string | null>(null);
 	let project = $state<SavedAoi | null>(null);
@@ -312,6 +314,7 @@
 		}
 		region = r;
 		pickedSource = src;
+		pickedFrom = null;
 		savedFor = null;
 		saveStatus = 'idle';
 		saveError = null;
@@ -341,6 +344,7 @@
 			const name = source === 'districts' && item.state ? `${item.name}, ${item.state}` : item.name;
 			await useRegion(await fetchRegion(name, boundary), source);
 			pickedId = item.id;
+			pickedFrom = item.sourceName ?? null;
 		} finally {
 			busy = false;
 		}
@@ -682,6 +686,8 @@
 									dataset="commands"
 									placeholder="Search by project, district or state, e.g. Tungabhadra"
 									maxKm2={MAX_KM2}
+									byState
+									noun="command areas"
 									fill
 									selected={pickedSource === 'commands' ? pickedId : null}
 									{busy}
@@ -732,6 +738,9 @@
 								<span><strong>{region.areaKm2.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</strong> km²</span>
 								<span><strong>{region.cells.toLocaleString('en-IN')}</strong> grid cells</span>
 							</p>
+							{#if pickedFrom && !projectId}
+								<p class="np-from">Source: {pickedFrom}</p>
+							{/if}
 							<p class="np-time">The map opens in {formatDuration(estimate)}.</p>
 							{#if waporTooBig}
 								<p class="ex-warn">This boundary is wider than 3°, so the WaPOR layers will not load for it.</p>
@@ -1383,6 +1392,13 @@
 	.np-facts strong {
 		font-size: 1.05rem;
 		color: #00296b;
+	}
+
+	.np-from {
+		margin: 0;
+		font-size: 0.75rem;
+		line-height: 1.4;
+		color: color-mix(in srgb, #1b75e0 75%, #00296b);
 	}
 
 	.np-time {

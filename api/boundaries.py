@@ -1,4 +1,5 @@
-"""Ready-made boundaries for the Data Explorers: India districts and CWC canal command areas.
+"""Ready-made boundaries for the Data Explorers: India districts and canal command areas
+(India-WRIS and state WRIS layers, built by scripts/build_command_areas.py).
 
 Each dataset is a FlatGeobuf in WGS84. The file is read from BOUNDARY_DIR when present
 (local development), otherwise downloaded once from the project S3 bucket and revalidated
@@ -213,8 +214,26 @@ def _district_lookup() -> Optional[gpd.GeoDataFrame]:
         return None
 
 
+# Where each command area came from, as shown in the explorer's list
+COMMAND_SOURCES = {
+    "wris-wrp": ("India-WRIS · Projects", "India-WRIS Water Resource Projects: CWC major, medium and ERM project commands"),
+    "wris-cwc": ("India-WRIS · CWC (older)", "India-WRIS CWC command areas, the earlier national layer"),
+    "apsac": ("APSAC · Andhra Pradesh", "Andhra Pradesh Space Applications Centre: major and medium commands"),
+    "kgis": ("KGIS · Karnataka WRD", "Karnataka GIS (KSRSAC): Water Resources Department command areas"),
+    "bihar-wrd": ("Bihar WRD · FMISC", "Bihar Water Resources Department (FMISC) GIS: Eastern Gandak command"),
+    "nhp-bihar": ("NHP GIS · Bihar", "National Hydrology Project GIS gateway: Bihar canal commands"),
+    "nhp-wb-rvc": ("NHP GIS · West Bengal", "National Hydrology Project GIS gateway: West Bengal river valley corporation commands"),
+    "wbadmip": ("WBADMIP · West Bengal", "West Bengal Accelerated Development of Minor Irrigation Project: scheme commands"),
+}
+
+
+# Sources whose polygons are each their own scheme, never parts of one project
+SEPARATE_SOURCES = {"wbadmip"}
+
+
 def _build_commands(_: _Source, path: Path) -> list[Entry]:
-    gdf = _read_with_fids(path, ["CNAME", "TYPE", "STATUS", "STATE", "CMDCODE"])
+    """Command areas from scripts/build_command_areas.py: one row per polygon, with its source."""
+    gdf = _read_with_fids(path, ["name", "state", "type", "status", "code", "cca_ha", "source", "detail"])
     area = gdf.geometry.to_crs(AREA_CRS).area / 1e6
     points = gpd.GeoDataFrame(geometry=gdf.geometry.representative_point(), index=gdf.index, crs=gdf.crs)
 
@@ -227,30 +246,47 @@ def _build_commands(_: _Source, path: Path) -> list[Entry]:
         district = hits["District"].map(_text)
         district_state = hits["State"].map(_state)
 
-    groups: dict[tuple[str, str], list[int]] = {}
+    # One entry per project in a state and source; a project drawn in several parts stays one entry
+    groups: dict[tuple[str, str, str], list[int]] = {}
     for fid, row in gdf.iterrows():
-        name = _text(row.CNAME)
-        state = _state(row.STATE) or district_state.loc[fid]
-        key = (name.lower(), state) if name else (f"#{fid}", state)
+        name = _text(row["name"])
+        # Today's state from the district map (Telangana split from Andhra Pradesh), else the layer's own
+        state = district_state.loc[fid] or _state(row["state"])
+        source = _text(row["source"])
+        # Minor schemes are separate sites even when two share a village name
+        merge = name and source not in SEPARATE_SOURCES
+        key = (source, name.lower(), state) if merge else (source, f"#{fid}", state)
         groups.setdefault(key, []).append(int(fid))
 
     entries = []
-    for (_, state), fids in groups.items():
+    for (source, _, state), fids in groups.items():
         first = gdf.loc[fids[0]]
-        name = _text(first.CNAME)
-        codes = sorted({_text(gdf.loc[f].CMDCODE) for f in fids} - {""})
+        name = _text(first["name"])
+        codes = sorted({_text(gdf.loc[f, "code"]) for f in fids} - {""})
         districts = sorted({district.loc[f] for f in fids} - {""})
-        kind = _text(first.TYPE)
-        status = _text(first.STATUS).capitalize().replace("Prposed", "Proposed")
+        cca = gdf.loc[fids, "cca_ha"].dropna()
+        extra = {
+            "type": _text(first["type"]),
+            "status": _text(first["status"]),
+            "parts": len(fids),
+            "source": source,
+            "sourceLabel": COMMAND_SOURCES.get(source, (source, ""))[0],
+            "sourceName": COMMAND_SOURCES.get(source, (source, source))[1],
+        }
+        if len(cca):
+            extra["ccaHa"] = round(float(cca.max()))
+        detail = _text(first["detail"])
+        if detail:
+            extra["detail"] = detail
         entries.append(
             Entry(
-                id=codes[0] if codes else f"fid{fids[0]}",
+                id=f"{source}-{codes[0] if codes else 'f' + str(fids[0])}",
                 name=name or f"Unnamed command {codes[0] if codes else fids[0]}",
                 fids=fids,
                 state=state,
                 district=", ".join(districts[:3]) + ("…" if len(districts) > 3 else ""),
                 area_km2=float(area.loc[fids].sum()),
-                extra={"type": kind, "status": status, "parts": len(fids)},
+                extra=extra,
             )
         )
     # Codes repeat across a few groups; keep ids unique
@@ -264,7 +300,7 @@ def _build_commands(_: _Source, path: Path) -> list[Entry]:
 
 
 DISTRICTS = _Source("BOUNDARY_DISTRICTS_KEY", "India_District.fgb", _build_districts)
-COMMANDS = _Source("BOUNDARY_COMMANDS_KEY", "CWC_Command_Areas.fgb", _build_commands)
+COMMANDS = _Source("BOUNDARY_COMMANDS_KEY", "India_Command_Areas.fgb", _build_commands)
 SOURCES = {"districts": DISTRICTS, "commands": COMMANDS}
 
 

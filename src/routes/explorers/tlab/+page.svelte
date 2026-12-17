@@ -13,7 +13,7 @@
 	const steps = [
 		{
 			title: 'Pick an area',
-			text: 'Search any of the 732 districts of India or a CWC major or medium irrigation command area, or upload your own boundary as a Shapefile, GeoJSON or GeoPackage. You see the boundary on satellite imagery, its area, its grid cells and how long it will take to load.',
+			text: 'Search any of the 732 districts of India or a major or medium canal command area (India-WRIS and state WRIS archives, each labelled with its source), or upload your own boundary as a Shapefile, GeoJSON or GeoPackage. You see the boundary on satellite imagery, its area, its grid cells and how long it will take to load.',
 			gif: 'choose.gif',
 			alt: 'Choosing Arwal district, Bihar, from the district search and previewing its boundary'
 		},
