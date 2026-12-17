@@ -225,7 +225,7 @@ def create_aoi(body: AoiIn, authorization: Optional[str] = Header(default=None))
             row = conn.execute(
                 f"""INSERT INTO explorer_aois (owner_sub, owner_email, name, source, boundary, area_km2, cell_count, opened_at)
                 SELECT %s, %s, %s, %s, g, ST_Area(g::geography) / 1e6, %s, now()
-                FROM (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326)), 3)) AS g) s
+                FROM (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Force2D(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))), 3)) AS g) s
                 RETURNING {_LIST_COLS}""",
                 (user["sub"], user.get("email"), body.name.strip(), body.source, body.cellCount, geom),
             ).fetchone()
