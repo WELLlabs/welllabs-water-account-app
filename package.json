@@ -37,6 +37,7 @@
 		"jszip": "^3.10.1",
 		"leaflet": "^1.9.4",
 		"leaflet-draw": "^1.0.4",
+		"oidc-client-ts": "^3.5.0",
 		"shpjs": "^6.2.0",
 		"sql.js": "^1.14.1"
 	}

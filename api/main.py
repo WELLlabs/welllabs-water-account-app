@@ -7,19 +7,36 @@ import json
 import shutil
 import traceback
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
+from .agri import router as agri_router
+from .aois import router as aois_router
+from .boundaries import router as boundaries_router
+from .market import router as market_router, start_collector
+from .gapi_crops import router as gapi_crops_router
+from .hydro import router as hydro_router
+from .layers import router as layers_router
+from .raw_crops import router as raw_crops_router
+from .translate import router as translate_router
 from .qgz_builder import build_qgz
 
 # Chunked uploads land here (each chunk stays under nginx's default 1m limit)
 UPLOAD_ROOT = Path("/tmp/welllabs-qgz-uploads")
 UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Farm Water Accounting QGZ API", version="1.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Startup hooks; newer FastAPI has no add_event_handler / on_event
+    start_collector()
+    yield
+
+
+app = FastAPI(title="Farm Water Accounting QGZ API", version="1.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -28,6 +45,31 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(translate_router)
+app.include_router(agri_router)
+app.include_router(aois_router)
+app.include_router(boundaries_router)
+app.include_router(market_router)
+app.include_router(gapi_crops_router)
+app.include_router(hydro_router)
+app.include_router(raw_crops_router)
+app.include_router(layers_router)
+try:
+	from .wapor import router as wapor_router
+
+	app.include_router(wapor_router)
+except Exception as exc:
+	# rasterio/GDAL must not take down /fwa-api/health on deploy
+	print(f"WaPOR router disabled: {exc}", flush=True)
+
+
+@app.post("/fwa-api/client-error")
+async def client_error(request: Request):
+    """Browser errors from T-Lab, echoed to the server log for debugging."""
+    body = (await request.body())[:4000].decode("utf-8", "replace")
+    print(f"[client-error] {request.headers.get('user-agent', '')[:160]}\n{body}", flush=True)
+    return Response(status_code=204)
 
 
 @app.get("/fwa-api/health")

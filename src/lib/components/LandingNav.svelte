@@ -2,6 +2,13 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/stores';
 	import BrandAiMark from '$lib/components/BrandAiMark.svelte';
+	import { onMount } from 'svelte';
+	import { siteAuth as auth } from '$lib/auth.svelte';
+
+	// The whole website's sign-in (one Authentik login shared by every WELL Labs tool)
+	onMount(async () => {
+		await auth.init();
+	});
 
 	let menuOpen = $state(false);
 
@@ -74,6 +81,32 @@
 			>
 				WELL Labs Website
 			</a>
+			{#if auth.configured && auth.ready}
+				{#if auth.isLoggedIn}
+					<span class="bar-user" title={auth.email}>{auth.name || auth.email}</span>
+					<button
+						type="button"
+						class="bar-link bar-btn"
+						onclick={() => {
+							closeMenu();
+							auth.signOut();
+						}}
+					>
+						Sign out
+					</button>
+				{:else}
+					<button
+						type="button"
+						class="bar-signin"
+						onclick={() => {
+							closeMenu();
+							auth.signIn();
+						}}
+					>
+						Sign in
+					</button>
+				{/if}
+			{/if}
 		</nav>
 	</div>
 </header>
@@ -166,6 +199,42 @@
 		background: #00296b;
 	}
 
+	.bar-btn {
+		border: 0;
+		background: none;
+		cursor: pointer;
+	}
+
+	.bar-user {
+		max-width: 14rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding: 0.45rem 0.35rem;
+		font-size: 0.9rem;
+		font-weight: 700;
+		color: #00296b;
+		font-family: 'Montserrat', sans-serif;
+	}
+
+	.bar-signin {
+		border-radius: 999px;
+		border: 1px solid color-mix(in srgb, #1b75e0 45%, white);
+		background: white;
+		color: #1b75e0;
+		padding: 0.5rem 1rem;
+		font-size: 0.85rem;
+		font-weight: 600;
+		cursor: pointer;
+		transition: background 160ms ease;
+		font-family: 'Montserrat', sans-serif;
+		white-space: nowrap;
+	}
+
+	.bar-signin:hover {
+		background: color-mix(in srgb, #1b75e0 10%, white);
+	}
+
 	.menu-backdrop {
 		display: none;
 	}
@@ -199,6 +268,20 @@
 		.bar-link {
 			padding: 0.85rem 0.75rem;
 			font-size: 1rem;
+		}
+
+		.bar-user {
+			max-width: none;
+			padding: 0.85rem 0.75rem 0.25rem;
+		}
+
+		.bar-btn {
+			text-align: left;
+		}
+
+		.bar-signin {
+			margin-top: 0.35rem;
+			padding: 0.85rem 1rem;
 		}
 
 		.bar-cta {
