@@ -14,7 +14,12 @@ PACKAGE_DIR="${APP_BASE}/package"
 CURRENT_LINK="${APP_BASE}/current"
 API_VENV="${APP_BASE}/api-venv"
 API_ENV_FILE="${APP_BASE}/api.env"
-APP_SECRET_ID="${WELLLABS_SECRET_ID:-well-labs-water-accounting-product/dev/app-config}"
+# CodeDeploy sets DEPLOYMENT_GROUP_NAME for hooks; each server's role can read only its own secret
+case "${DEPLOYMENT_GROUP_NAME:-}" in
+  *-prod-*) DEFAULT_SECRET_ID="well-labs-water-accounting-product/prod/app-config" ;;
+  *)        DEFAULT_SECRET_ID="well-labs-water-accounting-product/dev/app-config" ;;
+esac
+APP_SECRET_ID="${WELLLABS_SECRET_ID:-${DEFAULT_SECRET_ID}}"
 AWS_REGION="${AWS_REGION:-ap-south-1}"
 # Production has historically used conf.d — keep updating that path only
 NGINX_CONF="/etc/nginx/conf.d/welllabs.conf"
