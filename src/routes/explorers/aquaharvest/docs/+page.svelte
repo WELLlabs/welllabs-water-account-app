@@ -30,7 +30,7 @@
 	const index = $derived(toc.findIndex((t) => t.id === active));
 
 	useBreadcrumbs(() => [
-		{ label: 'TLab', href: TLAB_LANDING },
+		{ label: 'Aqua Harvest', href: TLAB_LANDING },
 		{ label: 'Docs', href: '#overview' },
 		...(active === 'overview' ? [] : [{ label: toc[index]?.label ?? '' }])
 	]);
@@ -69,10 +69,10 @@
 <svelte:window onkeydown={onKey} />
 
 <svelte:head>
-	<title>Docs · TLab - Crop, Water, Revenue</title>
+	<title>Docs · Aqua Harvest - Crop, Water, Revenue</title>
 	<meta
 		name="description"
-		content="How TLab works: each data layer, what it shows, how it is calculated, its charts and exports."
+		content="How Aqua Harvest works: each data layer, what it shows, how it is calculated, its charts and exports."
 	/>
 </svelte:head>
 
@@ -116,11 +116,13 @@
 
 	<article class="doc">
 		<header id="overview" class="doc-head" class:off={active !== 'overview'}>
-			<p class="eyebrow">TLab Data Explorer · Documentation</p>
+			<p class="eyebrow">Aqua Harvest · Documentation</p>
 			<h1>Crop, Water, Revenue for any area in India</h1>
 			<p class="lead">
-				TLab brings together what is grown, how much water it needs and what it earns, for a district, a canal
-				command area or a boundary of your own. Every layer is fetched for your boundary only, at the moment you
+				Aqua Harvest brings you data from Google's ALU and AMED APIs to help farmers, researchers, district
+				administrators and policymakers understand cropping, water demand and income potential in any rural region of
+				India. Boundaries for districts and canal command areas are already loaded; for any other region, you can
+				upload your own boundary file. Every layer is fetched for your boundary only, at the moment you
 				query it, and summarised on a grid of ~1.3 km cells so you can compare places inside the area.
 			</p>
 			<p>
@@ -128,7 +130,7 @@
 				the side panel, what you get when you click a grid cell, and what to keep in mind when reading it. The
 				screenshots are of Arwal district, Bihar (640 km², 558 grid cells).
 			</p>
-			<a class="pdf" href="/docs/tlab-docs.pdf" download="TLab Data Explorer - Documentation.pdf">
+			<a class="pdf" href="/docs/aquaharvest-docs.pdf" download="Aqua Harvest - Documentation.pdf">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
 					<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z" /><path d="M14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5" />
 				</svg>
@@ -151,11 +153,11 @@
 					up to about 15,000 km² can be queried, and up to about 3° on a side for the satellite layers.
 				</li>
 				<li>
-					<strong>Check the boundary.</strong> The boundary is drawn on satellite imagery with its area, how many grid
-					cells it covers and roughly how long it will take to load.
+					<strong>Check the boundary.</strong> The boundary is drawn on satellite imagery with its area. How long it
+					takes to load depends on the number of grid cells it covers.
 				</li>
 				<li>
-					<strong>Query the layers.</strong> Crops and water budgets load first; the map opens as soon as they are in.
+					<strong>Query the layers.</strong> Crops and water budgets load first; the map opens as soon as they are loaded.
 					The satellite layers keep loading in the background, each showing its progress.
 				</li>
 			</ol>
@@ -182,16 +184,16 @@
 					<dt>Left sidebar</dt>
 					<dd>
 						The region (name, area, grid cells), the selected cell, and the list of <strong>data layers</strong>. One
-						data layer is shown at a time; pick it with the round button beside its name. Expanding a layer shows its
-						description, resolution, source and exports. Under <em>Overlays</em> you can turn the region boundary and
+						data layer is shown at a time; select it with the radio button beside its name. Expanding a layer shows its
+						description, resolution, source, and exports. Under <em>Overlays</em> you can turn the region boundary and
 						the grid on or off.
 					</dd>
 				</div>
 				<div>
 					<dt>Map</dt>
 					<dd>
-						The current layer over satellite imagery (switch to streets with the layers button, top right). Hover a
-						grid cell for its value; click it to open the cell. A box on the map holds the layer's legend and its
+						The map shows satellite imagery by default; you can switch to street maps with the layers button, top
+						right. Hover over a grid cell for its value; click it to open the cell. A box on the map holds the layer's legend and its
 						controls: year and season for crop layers, a month or year slider and opacity for satellite layers. Hide
 						it to see more of the map.
 					</dd>
@@ -199,8 +201,9 @@
 				<div>
 					<dt>Right panel</dt>
 					<dd>
-						Totals and charts for the whole region, or for the selected cell once you click one. Close the cell (×)
-						or press <em>Clear</em> in the sidebar to go back to the region.
+						Totals and charts for the whole region, or for the selected cell once you click one. To leave the
+						plot-level details, close the cell (×). To return to the landscape-level view, press <em>Clear</em> under
+						<em>Selected cell</em> in the sidebar.
 					</dd>
 				</div>
 			</dl>
@@ -210,7 +213,7 @@
 			<h2>Grid cells</h2>
 			<p>
 				The boundary is covered with S2 level-13 cells, each about 1.3 km across (~1.27 km²). Every layer is summed or
-				averaged per cell, which keeps large areas fast and lets you compare one part of the area with another. Cells
+				averaged per cell, which makes large areas manageable and lets you compare one part of the area with another. Cells
 				on the edge are clipped to the boundary. Click a cell to load its individual farm plots and its full time
 				series.
 			</p>
@@ -231,8 +234,15 @@
 			<h3>What it shows</h3>
 			<p>
 				Google's Agricultural Landscape Understanding (ALU) maps every farm plot's boundary, and its crop calendar
-				(AMED) says which crop was grown in it each season, with sowing and harvest dates. TLab colours each grid cell
-				by its main crop for the chosen season (Kharif, Rabi or Summer).
+				(AMED) predicts the crop grown in it each season, with sowing and harvest dates. The app colours each grid cell
+				by its main crop for the chosen season (Kharif, Rabi or Summer). For individual plots, the prediction's
+				confidence score is shown in the right panel.
+			</p>
+
+			<h3>Crops classified</h3>
+			<p>
+				For India, 18 crops are classified: Bajra, Castor, Chilli, Coconut, Corn, Cotton, Gram (Bengal gram and
+				chickpeas), Groundnut, Mango, Mustard, Onions, Potatoes, Rice, Sorghum, Soybeans, Sugarcane, Turmeric and Wheat.
 			</p>
 
 			<h3>How it is calculated</h3>
@@ -240,7 +250,7 @@
 				<li>Each plot's predicted crop for the season is taken from Google with its confidence.</li>
 				<li>Plot areas are added up per crop, per cell and for the whole region.</li>
 				<li>
-					<strong>Identified crop</strong> is the area Google named a crop for; <strong>Unknown</strong> is cropped
+					<strong>Identified crop</strong> is the area Google named by crop; <strong>Unknown</strong> refers to cropped
 					land it could not name; <strong>No prediction</strong> is plot area with no crop call that season.
 				</li>
 			</ul>
@@ -248,7 +258,7 @@
 			<h3>On the map</h3>
 			<p>
 				Each cell is coloured by its largest Google ALU class. Pick the year and season in the map box; its legend
-				lists the classes with their area. Hovering a cell lists its crops in hectares and the main crop's share.
+				lists the classes with their area. Hovering over a cell lists its crops in hectares and the main crop's share.
 			</p>
 
 			<h3>In the panel</h3>
@@ -267,10 +277,10 @@
 			<h3>Clicking a cell</h3>
 			<p>
 				The map zooms to the cell and draws its farm plots coloured by crop, along with wells, ponds and tree cover.
-				The panel shows the <strong>crop stage</strong> of the plots on today's date (for example maturity, due for
+				The panel shows the <strong>crop stage</strong> of the plots on today's date (for example, maturity, due for
 				harvest, harvested, or no crop this season),
 				a <strong>sowing to harvest</strong> chart of each crop's growth stages over the season, and a table of crops
-				with their sowing date, stage and area. Click any plot, well or pond for its details.
+				with their sowing date, stage and area. Click any plot, well, or pond for its details.
 			</p>
 			{@render shot(`${D}/crops-cell.jpg`, 'One grid cell: farm plots by crop, crop stages and the sowing-to-harvest chart.')}
 
@@ -304,6 +314,7 @@
 				(month 1 is the month it is sown in). For each plot with a budgeted crop:
 			</p>
 			<p class="formula">water need (m³) in a month = budget depth for that crop month (mm) ÷ 1000 × plot area (m²)</p>
+			<p>The budgets are based on crop water requirements published by TNAU, so the estimated demand is approximate.</p>
 			<ul>
 				<li>The sowing month comes from Google's crop calendar for the plot.</li>
 				<li>Monthly needs are added up per plot, per cell and for the region.</li>
@@ -317,7 +328,7 @@
 			<p>
 				Cells are shaded in five equal-count classes of water need, light to dark blue; grey cells have no budgeted
 				crop. The map box picks year and season and shows the region's water need, plots with a crop and the peak
-				month. Hovering a cell gives its need in m³.
+				month. Hovering over a cell gives its need in m³.
 			</p>
 
 			<h3>In the panel</h3>
@@ -355,10 +366,11 @@
 			<h3>Keep in mind</h3>
 			<ul>
 				<li>
-					The budgets are crop water requirements, not measured irrigation: they don't subtract rainfall or soil
-					moisture. Compare with <a href="#pcp">Precipitation</a> and <a href="#aeti">Evapotranspiration</a>.
+					The budgets are crop water requirements, not measured irrigation, and are approximations based on
+					published average water use. Compare with <a href="#pcp">Precipitation</a> and <a href="#aeti">Evapotranspiration</a>.
 				</li>
 				<li>Only crops in the budget table are counted, so the totals are a lower bound where other crops are grown.</li>
+				<li>Unknown crops are left out of the totals; no water need is worked out for them.</li>
 			</ul>
 		</section>
 
@@ -385,8 +397,8 @@
 				</li>
 				<li>
 					<strong>Yield</strong> is the median of yearly production ÷ area from DES district crop statistics, for
-					the region's main district, else its state, else India. You can type your own yield for a crop; it is kept
-					in your browser.
+					the region's main district, else its state, else India. You can type your own yield for a crop; it is
+					editable in your browser.
 				</li>
 				<li>
 					<strong>Value for water</strong> is revenue divided by the crop's water need (₹ per m³), over all seasons.
@@ -431,6 +443,7 @@
 			<ul>
 				<li>This is gross revenue before any costs, at current prices, not what farmers actually received.</li>
 				<li>Prices resting on few mandi reports are flagged in Sources; treat them with care.</li>
+				<li>Farmers may sell directly to middlemen and receive less than these figures.</li>
 			</ul>
 		</section>
 
@@ -447,7 +460,7 @@
 					slider (or the arrows) to step through months or years, and the opacity slider to see the ground beneath.
 				</li>
 				<li>
-					<strong>In the panel (region):</strong> the period on the map, how many periods are available and the unit.
+					<strong>In the panel (region):</strong> the period on the map, how many periods are available, and the unit.
 				</li>
 				<li>
 					<strong>Clicking a cell:</strong> its value for the period, compared with the long-term average for that
@@ -471,7 +484,7 @@
 			<p>
 				Actual evapotranspiration and interception (AETI): the water that evaporates from soil and open water,
 				transpires from crops and other plants, and evaporates off leaves after rain. WaPOR estimates it from
-				satellite surface temperature, vegetation cover and weather data. TLab shows each month as an average daily
+				satellite surface temperature, vegetation cover and weather data. Aqua Harvest shows each month as an average daily
 				rate (mm/day); the month total is that rate × days in the month.
 			</p>
 			<p>
@@ -553,7 +566,7 @@
 				without querying again.
 			</p>
 			<ul>
-				<li><strong>Your projects</strong> lists them as cards with a thumbnail of the boundary, its type, area and grid cells, and when its data was saved.</li>
+				<li><strong>Your projects</strong> are listed as cards with a thumbnail of the boundary, its type, area and grid cells, and when its data was saved.</li>
 				<li>Use a card's ⋮ menu to rename or delete it. Deleting removes its saved data too.</li>
 				<li>A project opens only for the account that made it.</li>
 			</ul>

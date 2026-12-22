@@ -4,7 +4,7 @@
 	import { explorerAuth as auth } from '$lib/auth.svelte';
 	import { TLAB_LANDING, tlabHome } from '$lib/tlabEntry';
 
-	// The TLab card goes straight to the projects of someone signed in to the Data Explorers
+	// The Aqua Harvest card goes straight to the projects of someone signed in to the Data Explorers
 	onMount(() => auth.init());
 
 	const dataLayers = [
@@ -81,10 +81,10 @@
 
 	const dataExplorers = [
 		{
-			title: 'TLab - Crop, Water, Revenue',
+			title: 'Aqua Harvest - Crop, Water, Revenue',
 			description:
 				"An estimated crop water requirement for a custom boundary file. The explorer fetches farm plots in the boundary and what is being grown in them using Google's Agricultural Landscape Understanding API and calculates water estimate at a plot and boundary level",
-			href: '/explorers/tlab',
+			href: '/explorers/aquaharvest',
 			thumb: 'crop_water_estimate.webp'
 		}
 	];
@@ -274,7 +274,7 @@
 			</div>
 			<div class="explorer-list">
 				{#each dataExplorers as item (item.href)}
-					<!-- Signed-in visitors go straight to their TLab projects -->
+					<!-- Signed-in visitors go straight to their Aqua Harvest projects -->
 					<a
 						class="platform-card platform-card-live explorer-card"
 						href={item.href === TLAB_LANDING ? tlabHome(auth.ready && auth.isLoggedIn) : item.href}

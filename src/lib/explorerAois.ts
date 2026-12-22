@@ -43,7 +43,7 @@ export class ProjectNotFound extends Error {}
 const BASE = '/fwa-api/explorer/aois';
 
 export function projectHref(id: string): string {
-	return `/explorers/tlab/app/${id}`;
+	return `/explorers/aquaharvest/app/${id}`;
 }
 
 async function request(path: string, init: RequestInit = {}, type = 'application/json'): Promise<Response> {

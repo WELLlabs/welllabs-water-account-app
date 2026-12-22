@@ -17,11 +17,11 @@
 	</header>
 
 	<article class="hub-card">
-		<a class="hub-shot" href="/explorers/tlab" tabindex="-1" aria-hidden="true">
+		<a class="hub-shot" href="/explorers/aquaharvest" tabindex="-1" aria-hidden="true">
 			<img src="/explorer_gifs/crops.gif" alt="" width="960" height="600" />
 		</a>
 		<div class="hub-body">
-			<h2>TLab - Crop, Water, Revenue</h2>
+			<h2>Aqua Harvest - Crop, Water, Revenue</h2>
 			<p>
 				For any district, canal command area or boundary in India: the farm plots, what is grown in them each season,
 				how much water those crops need, and satellite records of evapotranspiration, rainfall, biomass and water
@@ -34,7 +34,7 @@
 			</ul>
 			<div class="hub-actions">
 				<a class="hub-btn" href={TLAB_APP} onclick={markTlabEntry}>Open the explorer</a>
-				<a class="hub-link" href="/explorers/tlab">How it works and the data layers →</a>
+				<a class="hub-link" href="/explorers/aquaharvest">How it works and the data layers →</a>
 			</div>
 		</div>
 	</article>
