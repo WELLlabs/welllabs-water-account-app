@@ -47,7 +47,7 @@
 	let reading = $state(false);
 
 	let boundary = $state.raw<Boundary | null>(null);
-	let plan = $state<RegionPlan | null>(null);
+	let plan = $state.raw<RegionPlan | null>(null);
 	let planError = $state<string | null>(null);
 	let planning = $state(false);
 

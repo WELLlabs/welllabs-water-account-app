@@ -28,7 +28,7 @@
 	const MAX_PLOT_PDF = 200;
 
 	let viewMode = $state<ViewMode>('overall');
-	let selectedFeature = $state<GeoJSON.Feature | null>(null);
+	let selectedFeature = $state.raw<GeoJSON.Feature | null>(null);
 	let selectedGroup = $state<string | null>(null);
 	let menuOpen = $state(false);
 	let menuRef = $state<HTMLDivElement | null>(null);

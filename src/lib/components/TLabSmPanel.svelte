@@ -12,7 +12,9 @@
 	let { soil, cellId, cellToken, onClose }: Props = $props();
 
 	const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-	const W = 320;
+	// Drawn at the panel's own width, so labels stay their real size however wide the panel is
+	let boxW = $state(0);
+	const W = $derived(Math.max(240, Math.round(boxW) || 320));
 	const H = 110;
 	const AXIS = 24;
 	const Y_MAX = 100;
@@ -224,7 +226,7 @@
 		<section>
 			<h3>Monthly time series</h3>
 			<p class="muted">Mean of the passes in each month. Click a bar to show that month's last pass on the map.</p>
-			<svg class="chart" viewBox="0 0 {W} {H + 14}" role="img" aria-label="Monthly mean relative soil moisture for the selected cell">
+			<div bind:clientWidth={boxW}><svg class="chart" viewBox="0 0 {W} {H + 14}" role="img" aria-label="Monthly mean relative soil moisture for the selected cell">
 				{#each [0, 50, 100] as t}
 					{@const y = H - (t / Y_MAX) * (H - 4)}
 					<line x1={AXIS} x2={W} y1={y} y2={y} class="grid" />
@@ -252,7 +254,7 @@
 				{#each chart.yearMarks as m}
 					<text x={m.x} y={H + 12} class="tick">{m.year}</text>
 				{/each}
-			</svg>
+			</svg></div>
 		</section>
 
 		<section>

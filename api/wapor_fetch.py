@@ -18,6 +18,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import threading
+import time
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
@@ -49,8 +50,15 @@ GDAL_ENV = {
     "VSI_CACHE_SIZE": "25000000",
 }
 
+# Idle workers hold their memory, so the pool closes after this many seconds without a download
+# and starts again on the next one (a spawn costs ~1 s, small next to a ~10 s COG window read)
+IDLE_SECONDS = float(os.environ.get("WAPOR_POOL_IDLE_SECONDS", "300"))
+
 _pool: ProcessPoolExecutor | None = None
 _pool_lock = threading.Lock()
+_busy = 0
+_last_used = time.monotonic()
+_reaper: threading.Thread | None = None
 _warm_slots = threading.BoundedSemaphore(PROCESSES)
 
 
@@ -59,15 +67,32 @@ def warm_slot() -> threading.BoundedSemaphore:
     return _warm_slots
 
 
+def _reap() -> None:
+    global _pool, _reaper
+    while True:
+        time.sleep(min(60.0, max(5.0, IDLE_SECONDS / 5)))
+        with _pool_lock:
+            if _pool is None:
+                _reaper = None
+                return
+            if _busy == 0 and time.monotonic() - _last_used > IDLE_SECONDS:
+                pool, _pool, _reaper = _pool, None, None
+                break
+    pool.shutdown(wait=False)
+
+
 def _executor() -> ProcessPoolExecutor:
-    global _pool
-    with _pool_lock:
-        if _pool is None:
-            # spawn: the API process runs threads, which fork does not copy safely
-            _pool = ProcessPoolExecutor(
-                max_workers=PROCESSES + URGENT_PROCESSES, mp_context=multiprocessing.get_context("spawn")
-            )
-        return _pool
+    """The shared pool; call with _pool_lock held."""
+    global _pool, _reaper
+    if _pool is None:
+        # spawn: the API process runs threads, which fork does not copy safely
+        _pool = ProcessPoolExecutor(
+            max_workers=PROCESSES + URGENT_PROCESSES, mp_context=multiprocessing.get_context("spawn")
+        )
+    if _reaper is None and IDLE_SECONDS > 0:
+        _reaper = threading.Thread(target=_reap, daemon=True, name="wapor-pool-reaper")
+        _reaper.start()
+    return _pool
 
 
 def fetch_window(url: str, dest: str, extent: tuple[float, float, float, float], default_scale: float, default_nodata: float) -> bool:
@@ -110,10 +135,17 @@ def fetch_window(url: str, dest: str, extent: tuple[float, float, float, float],
 
 def download(url: str, dest: Path, extent: tuple[float, float, float, float], default_scale: float, default_nodata: float) -> bool:
     """Run fetch_window in the shared process pool and wait for it (call from a thread)."""
-    global _pool
+    global _pool, _busy, _last_used
+    with _pool_lock:
+        future = _executor().submit(fetch_window, url, str(dest), extent, default_scale, default_nodata)
+        _busy += 1
     try:
-        return _executor().submit(fetch_window, url, str(dest), extent, default_scale, default_nodata).result()
+        return future.result()
     except BrokenProcessPool:
         with _pool_lock:
             _pool = None
         raise
+    finally:
+        with _pool_lock:
+            _busy -= 1
+            _last_used = time.monotonic()

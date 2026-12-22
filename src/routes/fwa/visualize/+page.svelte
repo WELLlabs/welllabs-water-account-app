@@ -33,8 +33,8 @@
 		return () => document.removeEventListener('click', closeExportMenu);
 	});
 
-	let selectedFeature = $state<GeoJSON.Feature | null>(null);
-	let geojson = $state<ProcessedGeoJson | null>(null);
+	let selectedFeature = $state.raw<GeoJSON.Feature | null>(null);
+	let geojson = $state.raw<ProcessedGeoJson | null>(null);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let fileName = $state<string | null>(null);
@@ -42,7 +42,7 @@
 	/** Raw GPKG bytes (when source is GeoPackage) */
 	let fileBuffer = $state<ArrayBuffer | null>(null);
 	/** Parsed shapefile FeatureCollection awaiting column mapping */
-	let pendingShapefile = $state<GeoJSON.FeatureCollection | null>(null);
+	let pendingShapefile = $state.raw<GeoJSON.FeatureCollection | null>(null);
 	let pendingTableName = $state('farm_plots');
 	let sourceKind = $state<'gpkg' | 'shapefile' | null>(null);
 	let availableColumns = $state<string[]>([]);

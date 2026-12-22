@@ -54,10 +54,12 @@
 
 	let { keys, series, selected = null, onSelect, format, label, zeroFill = false, insight = '' }: Props = $props();
 
-	const W = 480;
+	// Drawn at the panel's own width, so text and lines stay their real size however wide the panel is
+	let boxW = $state(0);
+	const W = $derived(Math.max(240, Math.round(boxW) || 340));
 	const H = 150;
 	const PAD = { l: 46, r: 14, t: 8, b: 20 };
-	const iw = W - PAD.l - PAD.r;
+	const iw = $derived(W - PAD.l - PAD.r);
 	const ih = H - PAD.t - PAD.b;
 
 	let hover = $state<number | null>(null);
@@ -106,7 +108,7 @@
 </script>
 
 {#if keys.length && series.length}
-	<figure class="lc">
+	<figure class="lc" bind:clientWidth={boxW}>
 		{#if insight}<p class="insight">{insight}</p>{/if}
 		<svg
 			viewBox="0 0 {W} {H}"

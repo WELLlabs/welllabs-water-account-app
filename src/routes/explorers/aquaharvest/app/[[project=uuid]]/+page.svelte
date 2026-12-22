@@ -68,7 +68,7 @@
 
 	// ── Projects (signed-in users only; the demo works without them) ──
 	const SOURCE_LABEL: Record<string, string> = { districts: 'District', commands: 'Canal command', upload: 'Uploaded' };
-	let aois = $state<SavedAoi[] | null>(null);
+	let aois = $state.raw<SavedAoi[] | null>(null);
 	let aoisBusy = $state(false);
 	let aoiError = $state<string | null>(null);
 	let needSignIn = $state(false);
@@ -80,7 +80,7 @@
 	let pickedFrom = $state<string | null>(null);
 	/** The open project (its UUID is in the URL), or null for an unsaved boundary */
 	let projectId = $state<string | null>(null);
-	let project = $state<SavedAoi | null>(null);
+	let project = $state.raw<SavedAoi | null>(null);
 	let projectError = $state<string | null>(null);
 	/** Region key whose loaded data was last saved to the project */
 	let savedFor = $state<string | null>(null);

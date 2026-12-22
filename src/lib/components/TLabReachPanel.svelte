@@ -97,7 +97,9 @@
 		return [...rows.values()].sort((a, b) => a.from - b.from || a.to - b.to);
 	});
 
-	const STRIP_W = 360;
+	// The strip is drawn at the panel's own width, so its labels stay their real size
+	let stripBox = $state(0);
+	const STRIP_W = $derived(Math.max(240, Math.round(stripBox) || 368) - 8);
 </script>
 
 <aside class="panel" aria-label="Canal water reach">
@@ -293,7 +295,7 @@
 		{:else if !cellId}
 			<section>
 				<h3>Every canal, from the dam end to the tail end</h3>
-				<svg class="strip" viewBox="0 0 {STRIP_W + 8} 74" role="img" aria-label="How far canal water went down each distributary">
+				<div bind:clientWidth={stripBox}><svg class="strip" viewBox="0 0 {STRIP_W + 8} 74" role="img" aria-label="How far canal water went down each distributary">
 					{#each strip as r, i (r.name)}
 						{@const cw = STRIP_W / strip.length}
 						{@const x = 4 + i * cw}
@@ -313,7 +315,7 @@
 						<text x="4" y="68">Dam end · {strip[0].name}</text>
 						<text x={STRIP_W + 4} y="68" text-anchor="end">{strip[strip.length - 1].name} · tail end</text>
 					{/if}
-				</svg>
+				</svg></div>
 				<p class="muted lead">
 					Rabi {reach.year}, in Raichur: {count('end')} canals get water to the end, {count('part')} stop partway, {count('none')} show
 					no canal water. Each column is one canal; blue shows how far down it the water went. Click one to open it.

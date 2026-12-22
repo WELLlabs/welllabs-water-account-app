@@ -83,8 +83,8 @@
 	}
 	const regionName = $derived(explorer ? (region?.name ?? 'Uploaded region') : 'Raichur district');
 
-	let grid = $state<GeoJSON.FeatureCollection | null>(null);
-	let boundary = $state<GeoJSON.FeatureCollection | null>(null);
+	let grid = $state.raw<GeoJSON.FeatureCollection | null>(null);
+	let boundary = $state.raw<GeoJSON.FeatureCollection | null>(null);
 	let geometryError = $state<string | null>(null);
 
 	let selectedCellId = $state<string | null>(null);
@@ -103,7 +103,7 @@
 		const [w, s, e, n] = region.bounds;
 		return [[w, s], [e, s], [e, n], [w, n], [w, s]];
 	});
-	let data = $state<AgriCellResponse | null>(null);
+	let data = $state.raw<AgriCellResponse | null>(null);
 	let loading = $state(false);
 	let fetchError = $state<string | null>(null);
 	let includeNonAg = $state(true);
