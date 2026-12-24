@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ExplorerLayer } from '$lib/explorerLayers';
+	import DatasetAbout from './DatasetAbout.svelte';
 	import type { LoadTask } from '$lib/explorerRegion.svelte';
 
 	interface Props {
@@ -52,6 +53,7 @@
 		<p class="lc-summary">{layer.summary}</p>
 		<dl class="lc-facts">
 			<div><dt>Source</dt><dd>{@render sources()}</dd></div>
+			{#if layer.about}<div><dt>About this dataset</dt><dd>{#each layer.about as a (a.url)}<DatasetAbout about={a} heading={false} />{/each}</dd></div>{/if}
 			<div><dt>Resolution</dt><dd>{layer.resolution}</dd></div>
 			<div><dt>Period</dt><dd>{layer.period}</dd></div>
 		</dl>
@@ -75,6 +77,12 @@
 				<h4>Source</h4>
 				<p class="lw-sources">{@render sources()}</p>
 			</div>
+			{#if layer.about}
+				<div class="lw-block lw-about">
+					<h4>About this dataset</h4>
+					{#each layer.about as a (a.url)}<DatasetAbout about={a} heading={false} />{/each}
+				</div>
+			{/if}
 		</div>
 	</article>
 {/if}
@@ -285,6 +293,11 @@
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		color: color-mix(in srgb, #00296b 55%, white);
+	}
+
+	.lw-about {
+		font-size: 0.78rem;
+		color: color-mix(in srgb, #00296b 75%, white);
 	}
 
 	.lw-sources {

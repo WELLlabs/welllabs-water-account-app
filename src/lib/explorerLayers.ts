@@ -1,3 +1,5 @@
+import { AGMARKNET_PRICES, CHIRPS, DES_CROP_PRODUCTION, GOOGLE_ALU, UPAG_YIELDS, WAPOR as WAPOR_DATA, WATER_BUDGETS, type Attribution } from '$lib/attribution';
+
 /**
  * What the crop water explorer shows for a region: one entry per data layer, with what it is,
  * where it comes from, how fine it is and the questions it answers. The about page lists these,
@@ -21,6 +23,8 @@ export interface ExplorerLayer {
 	/** A chart the layer adds to the side panel (Arwal, Bihar), where it has one */
 	graph?: string;
 	sources: LayerSource[];
+	/** About this dataset: the attribution its license asks for */
+	about?: Attribution[];
 	resolution: string;
 	/** Time span covered */
 	period: string;
@@ -51,6 +55,7 @@ export const EXPLORER_LAYERS: ExplorerLayer[] = [
 		shot: '/explorer_layers/landscape.jpg',
 		graph: '/explorer_layers/crops-graph.jpg',
 		sources: [AGRI],
+		about: [GOOGLE_ALU],
 		resolution: 'Field polygons, in ~1.3 km grid cells',
 		period: 'Recent seasons, as detected by Google',
 		task: 'google',
@@ -67,6 +72,7 @@ export const EXPLORER_LAYERS: ExplorerLayer[] = [
 		shot: '/explorer_layers/water.jpg',
 		graph: '/explorer_layers/water-graph.jpg',
 		sources: [AGRI, { label: 'WELL Labs crop water budgets (monthly need for 18 crops)', href: '/total_water_needed.csv' }],
+		about: [GOOGLE_ALU, WATER_BUDGETS],
 		resolution: 'Per grid cell (~1.3 km) and per plot',
 		period: 'Each season with Google crop data',
 		task: 'budget',
@@ -85,9 +91,10 @@ export const EXPLORER_LAYERS: ExplorerLayer[] = [
 		graph: '/explorer_layers/revenue-graph.jpg',
 		sources: [
 			AGRI,
-			{ label: 'Agmarknet mandi prices (data.gov.in)', href: 'https://agmarknet.gov.in/' },
+			{ label: 'Agmarknet mandi prices (data.gov.in)', href: AGMARKNET_PRICES.url },
 			{ label: 'DES district crop yields', href: 'https://desagri.gov.in/' }
 		],
+		about: [GOOGLE_ALU, AGMARKNET_PRICES, UPAG_YIELDS, DES_CROP_PRODUCTION],
 		resolution: 'Per grid cell and per plot',
 		period: 'Prices from the last 30 days',
 		loads: 'on-demand',
@@ -103,6 +110,7 @@ export const EXPLORER_LAYERS: ExplorerLayer[] = [
 		shot: '/explorer_layers/aeti.jpg',
 		graph: '/explorer_layers/aeti-graph.jpg',
 		sources: [{ ...WAPOR, label: 'FAO WaPOR v3 L1-AETI-M' }],
+		about: [WAPOR_DATA],
 		resolution: '300 m, monthly',
 		period: '2018 to the latest month',
 		task: 'aeti',
@@ -121,6 +129,7 @@ export const EXPLORER_LAYERS: ExplorerLayer[] = [
 			{ ...WAPOR, label: 'FAO WaPOR v3 L1-PCP-M' },
 			{ label: 'CHIRPS (Climate Hazards Center)', href: 'https://www.chc.ucsb.edu/data/chirps' }
 		],
+		about: [WAPOR_DATA, CHIRPS],
 		resolution: '~5 km, monthly',
 		period: '2018 to the latest month',
 		task: 'pcp',
@@ -136,6 +145,7 @@ export const EXPLORER_LAYERS: ExplorerLayer[] = [
 		],
 		shot: '/explorer_layers/npp.jpg',
 		sources: [{ ...WAPOR, label: 'FAO WaPOR v3 L1-NPP-M' }],
+		about: [WAPOR_DATA],
 		resolution: '300 m, monthly',
 		period: '2018 to the latest month',
 		task: 'npp',
@@ -151,6 +161,7 @@ export const EXPLORER_LAYERS: ExplorerLayer[] = [
 		],
 		shot: '/explorer_layers/tbp.jpg',
 		sources: [{ ...WAPOR, label: 'FAO WaPOR v3 L1-TBP-A' }],
+		about: [WAPOR_DATA],
 		resolution: '300 m, annual',
 		period: '2018 to the latest year',
 		task: 'tbp',
@@ -167,6 +178,7 @@ export const EXPLORER_LAYERS: ExplorerLayer[] = [
 		shot: '/explorer_layers/gbwp.jpg',
 		graph: '/explorer_layers/gbwp-graph.jpg',
 		sources: [{ ...WAPOR, label: 'FAO WaPOR v3 L1-GBWP-A' }],
+		about: [WAPOR_DATA],
 		resolution: '300 m, annual',
 		period: '2018 to the latest year',
 		task: 'gbwp',

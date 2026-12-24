@@ -678,7 +678,7 @@
 			{
 				maxZoom: 19,
 				attribution:
-					'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
+					'Tiles © Esri — Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community'
 			}
 		);
 		const osm = leaflet.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -845,7 +845,11 @@
 	let focusImagery: Leaflet.TileLayer | null = null;
 	/** The whole-area view always shows its plots: the area is small, and there is no grid to fall back to */
 	const plotZoom = $derived(areaView || zoom >= FOCUS_ZOOM);
-	const focused = $derived(focusCover && plotZoom);
+	/**
+	 * Plain imagery outside the area, only in the whole-area view. Over a grid it would hide every other
+	 * cell's colour (and, with no cell selected, the whole grid once a small region opens zoomed in)
+	 */
+	const focused = $derived(focusCover && plotZoom && areaView);
 	/** Cadastral parcels only when they can be seen; otherwise the cell choropleth stays on. */
 	const cropPlotsVisible = $derived(cropPlots != null && plotZoom);
 	/** Google ALU farm plots in the selected cell, same zoom rule as crop-survey parcels. */

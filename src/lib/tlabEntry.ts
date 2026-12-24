@@ -7,7 +7,7 @@ const KEY = 'tlab-entered';
 
 export const TLAB_LANDING = '/explorers/aquaharvest';
 export const TLAB_APP = '/explorers/aquaharvest/app';
-export const TLAB_DOCS = '/explorers/aquaharvest/docs';
+export const TLAB_DOCS = '/explorers/aquaharvest/how-it-works';
 
 /** Where links to Aqua Harvest go: signed-in visitors straight to their projects, others to the landing page */
 export function tlabHome(signedIn: boolean): string {

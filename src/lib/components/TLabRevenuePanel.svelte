@@ -4,6 +4,8 @@
 	import TLabLineChart from './TLabLineChart.svelte';
 	import { completeYears, revenueSeries, seasonInYear, selectedYear, seriesInsight, valueStats } from '$lib/tlabSeries';
 	import TLabValueTable from './TLabValueTable.svelte';
+	import DatasetAbout from './DatasetAbout.svelte';
+	import { AGMARKNET_PRICES, DES_CROP_PRODUCTION, UPAG_YIELDS } from '$lib/attribution';
 	import type { WaterSeason } from '$lib/tlabWater.svelte';
 	import TLabSeasonChart, { seasonSlot, sortSeasonColumns, type SeasonColumn } from './TLabSeasonChart.svelte';
 	import {
@@ -360,6 +362,12 @@
 			{#if data.sampleKey}
 				<p class="warn">Using data.gov.in's sample key (10 rows per request), so prices rest on few reports.</p>
 			{/if}
+			<details class="muted note about">
+				<summary>About this dataset</summary>
+				<DatasetAbout about={AGMARKNET_PRICES} heading={false} />
+				<DatasetAbout about={UPAG_YIELDS} heading={false} />
+				<DatasetAbout about={DES_CROP_PRODUCTION} heading={false} />
+			</details>
 		</section>
 	{/if}
 </aside>

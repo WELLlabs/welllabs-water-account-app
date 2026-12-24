@@ -189,7 +189,7 @@
 						? 'border-[#1b75e0] bg-[#1b75e0]/10 text-[#1b75e0]'
 						: 'border-[color-mix(in_srgb,#00296b_18%,white)] text-[#00296b] hover:border-[#1b75e0] hover:text-[#1b75e0]'}"
 				>
-					Docs
+					How it works
 				</a>
 			{/if}
 

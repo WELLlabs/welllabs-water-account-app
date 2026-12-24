@@ -161,6 +161,11 @@
 	const SOURCES: Record<string, LayerSource[]> = {
 		water: [AGRI_SOURCE, { label: 'WELL Labs crop water budgets (CSV)', href: '/total_water_needed.csv' }],
 		landscape: [AGRI_SOURCE],
+		revenue: [
+			AGRI_SOURCE,
+			{ label: 'Agmarknet mandi prices (data.gov.in)', href: 'https://www.data.gov.in/resource/variety-wise-daily-market-prices-data-commodity' },
+			{ label: 'DES district crop yields', href: 'https://desagri.gov.in/' }
+		],
 		et: [
 			{
 				label: 'NRSC/ISRO Bhuvan NHP actual evapotranspiration (SNPP-VIIRS)',
@@ -229,6 +234,7 @@
 	const RESOLUTION: Record<string, string> = {
 		water: 'S2 level 13 (~1.3 km); plot outlines from Google ALU',
 		landscape: 'Field polygons in the selected S2 level-13 cell',
+		revenue: 'Per S2 level-13 cell (~1.3 km) and per plot; prices per mandi, yields per district',
 		et: '750 m, monthly (SNPP-VIIRS energy balance)',
 		etWapor: '300 m, monthly (WaPOR v3 L1-AETI-M)',
 		pcp: '~5 km, monthly (WaPOR v3 L1-PCP-M / CHIRPS)',
@@ -1680,6 +1686,7 @@
 			{:else}
 				<p class="tlab-muted tlab-xs">Turn this layer on to fetch mandi prices for the {explorer ? 'region' : 'district'}.</p>
 			{/if}
+			{@render sources('revenue')}
 		</TLabSection>
 
 
@@ -3483,6 +3490,7 @@
 	.tlab-source a:hover {
 		text-decoration: underline;
 	}
+
 
 	.tlab-water-exports {
 		display: flex;
