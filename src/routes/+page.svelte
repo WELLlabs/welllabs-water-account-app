@@ -64,18 +64,18 @@
 			href: 'https://ai.welllabs.org/reportflood'
 		},
 		{
-			title: 'Canal Vegetation Identification',
+			title: 'Canal Blockage',
 			description:
-				'We are developing an AI pipeline that will allow canal operators to feed drone data and identify vegetation along the chainage of the canal. This will be helpful in planning repair and maintenance of the canal.',
-			status: 'coming' as const,
-			href: null
+				'Canal operators upload a drone orthophoto of a canal. The tool traces its centreline and maps vegetation blocking it, reach by reach along the chainage, to help plan repair and maintenance.',
+			status: 'live' as const,
+			href: 'https://ai.welllabs.org/canal-blockage/'
 		},
 		{
-			title: 'Floodwater Depth',
+			title: 'Flood Depth',
 			description:
-				'We are developing an AI pipeline that can assess flooding images and deliver depth data based on various objects in the field of view. This can be used to generate flooding datasets in urban landscapes.',
-			status: 'coming' as const,
-			href: null
+				'Upload a photo or video of a flooded street to estimate the water depth from objects in view, such as vehicles. This can be used to build flooding datasets for urban landscapes.',
+			status: 'live' as const,
+			href: 'https://ai.welllabs.org/flood-depth/'
 		}
 	];
 
@@ -100,7 +100,7 @@
 	let scrolling = false;
 
 	/** Bump when replacing files in static/landing_page_images/ so browsers refetch */
-	const THUMB_VERSION = '2026-12-16c';
+	const THUMB_VERSION = '2026-12-25';
 
 	/** `file` overrides the default `<title>.png` */
 	function thumbSrc(title: string, file?: string): string {
