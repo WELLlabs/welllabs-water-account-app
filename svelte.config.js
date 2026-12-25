@@ -9,7 +9,10 @@ const config = {
             // Change 'build' to your desired folder name
             pages: 'build',
             assets: 'build',
-            fallback: 'index.html' 
+            fallback: 'index.html',
+            // Write .gz/.br next to each JS, CSS, HTML, JSON and wasm file: nginx's gzip_static serves them
+            // as they are instead of compressing every response again
+            precompress: true
         })
 	}
 };

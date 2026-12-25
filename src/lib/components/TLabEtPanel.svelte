@@ -119,7 +119,9 @@
 	const palette = $derived(spec.palette);
 
 	const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-	const W = 320;
+	// Drawn at the panel's own width, so labels stay their real size however wide the panel is
+	let boxW = $state(0);
+	const W = $derived(Math.max(240, Math.round(boxW) || 320));
 	const H = 110;
 	const AXIS = 22;
 	const CLIM_H = 70;
@@ -340,7 +342,7 @@
 		<section>
 			<h3>{annual ? 'Annual time series' : 'Monthly time series'}</h3>
 			<p class="muted">Click a bar to show that {annual ? 'year' : 'month'} on the map. Grey = no data.</p>
-			<svg class="chart" viewBox="0 0 {W} {H + 14}" role="img" aria-label="{annual ? 'Annual' : 'Monthly'} {spec.noun} for the selected cell">
+			<div bind:clientWidth={boxW}><svg class="chart" viewBox="0 0 {W} {H + 14}" role="img" aria-label="{annual ? 'Annual' : 'Monthly'} {spec.noun} for the selected cell">
 				{#each [0, yMax / 2, yMax] as t}
 					{@const y = H - (t / yMax) * (H - 4)}
 					<line x1={AXIS} x2={W} y1={y} y2={y} class="grid" />
@@ -366,7 +368,7 @@
 				{#each chart.yearMarks as m}
 					<text x={m.x} y={H + 12} class="tick">{m.year}</text>
 				{/each}
-			</svg>
+			</svg></div>
 			<p class="axis-note">{spec.unit}</p>
 		</section>
 

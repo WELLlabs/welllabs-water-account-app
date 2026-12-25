@@ -14,10 +14,12 @@
 
 	let { bars }: Props = $props();
 
-	const W = 340;
+	// Drawn at the panel's own width, so labels and bars stay their real size however wide the panel is
+	let boxW = $state(0);
+	const W = $derived(Math.max(240, Math.round(boxW) || 340));
 	const ROW = 26;
 	const M = { top: 4, right: 14, bottom: 22, left: 88 };
-	const plotW = W - M.left - M.right;
+	const plotW = $derived(W - M.left - M.right);
 	const ticks = [0, 0.25, 0.5, 0.75, 1];
 
 	let hovered = $state<number | null>(null);
@@ -61,7 +63,7 @@
 </script>
 
 {#if bars.length}
-	<div class="chart">
+	<div class="chart" bind:clientWidth={boxW}>
 		<svg viewBox="0 0 {W} {H}" role="img" aria-label="Predicted crops by season">
 			{#each ticks as t}
 				{@const x = M.left + t * plotW}

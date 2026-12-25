@@ -54,7 +54,7 @@
 </script>
 
 <svelte:head>
-	<title>TLab - Crop, Water, Revenue</title>
+	<title>Aqua Harvest - Crop, Water, Revenue</title>
 	<meta
 		name="description"
 		content="Estimate crop water need, crops, evapotranspiration, rainfall and water productivity for any district, canal command area or boundary in India."
@@ -66,7 +66,7 @@
 <main class="lp">
 	<section class="lp-hero">
 		<div class="lp-hero-text" bind:offsetHeight={heroTextH}>
-			<p class="lp-eyebrow">TLab</p>
+			<p class="lp-eyebrow">Aqua Harvest</p>
 			<h1>Crop, Water, Revenue all in one place</h1>
 			<p class="lp-lead">
 				Pick a district, canal command area or a custom boundary and see what is grown, how much water it needs and

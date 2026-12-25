@@ -46,7 +46,7 @@
 	let highestStep = $state(1);
 
 	// Step 1 — Boundaries
-	let boundaries = $state<GeoJSON.FeatureCollection>({ type: 'FeatureCollection', features: [] });
+	let boundaries = $state.raw<GeoJSON.FeatureCollection>({ type: 'FeatureCollection', features: [] });
 	let boundaryVersion = $state(0);
 	let dragActive = $state(false);
 	let loadingBoundaries = $state(false);

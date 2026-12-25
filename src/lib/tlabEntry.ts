@@ -1,15 +1,15 @@
 /**
- * Whether this browser tab came into the TLab app through the landing page (or the Data Explorers
- * page). Visitors who are not signed in and open /explorers/tlab/app directly are sent to the
+ * Whether this browser tab came into the Aqua Harvest app through the landing page (or the Data Explorers
+ * page). Visitors who are not signed in and open /explorers/aquaharvest/app directly are sent to the
  * landing page first; signed-in visitors go straight to their projects.
  */
 const KEY = 'tlab-entered';
 
-export const TLAB_LANDING = '/explorers/tlab';
-export const TLAB_APP = '/explorers/tlab/app';
-export const TLAB_DOCS = '/explorers/tlab/docs';
+export const TLAB_LANDING = '/explorers/aquaharvest';
+export const TLAB_APP = '/explorers/aquaharvest/app';
+export const TLAB_DOCS = '/explorers/aquaharvest/how-it-works';
 
-/** Where links to TLab go: signed-in visitors straight to their projects, others to the landing page */
+/** Where links to Aqua Harvest go: signed-in visitors straight to their projects, others to the landing page */
 export function tlabHome(signedIn: boolean): string {
 	return signedIn ? TLAB_APP : TLAB_LANDING;
 }

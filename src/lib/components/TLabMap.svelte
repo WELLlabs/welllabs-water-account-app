@@ -80,6 +80,23 @@
 		waporExtent?: string | null;
 		/** Centre and zoom before a boundary is fitted */
 		initialView?: { center: [number, number]; zoom: number };
+		/** Canal reach: distributary land (properties.canal), drawn above the grid */
+		reachAreas?: GeoJSON.FeatureCollection | null;
+		reachAreaStyle?: (canal: string) => Leaflet.PathOptions;
+		reachAreaTooltip?: (canal: string) => string | null;
+		onReachArea?: (canal: string) => void;
+		/** Distributary lines (properties.canal) */
+		reachLines?: GeoJSON.FeatureCollection | null;
+		/** The opened distributary's land parts; a click opens the cell under it */
+		reachParts?: GeoJSON.FeatureCollection | null;
+		reachPartStyle?: (props: Record<string, unknown>) => Leaflet.PathOptions;
+		reachPartTooltip?: (props: Record<string, unknown>) => string | null;
+		/** Where water stops on each distributary; a label draws the water map's stop sign instead of a dot */
+		reachPins?: { canal: string; at: [number, number]; label?: string; end?: boolean }[];
+		/** Farm plots drawn like the water map's fields: outline and fill in their colour, uncoloured ones as outlines */
+		reachPlotLook?: boolean;
+		/** Changes whenever the reach colours do (season, opened distributary) */
+		reachKey?: string;
 	}
 
 	let {
@@ -123,7 +140,18 @@
 		fieldCropSeason = null,
 		onView = () => {},
 		waporExtent = null,
-		initialView = { center: [16.2, 76.9], zoom: 9 }
+		initialView = { center: [16.2, 76.9], zoom: 9 },
+		reachAreas = null,
+		reachAreaStyle = () => ({}),
+		reachAreaTooltip = () => null,
+		onReachArea = () => {},
+		reachLines = null,
+		reachParts = null,
+		reachPartStyle = () => ({}),
+		reachPartTooltip = () => null,
+		reachPins = [],
+		reachPlotLook = false,
+		reachKey = ''
 	}: Props = $props();
 
 	const RASTER_CACHE = 40;
@@ -236,6 +264,10 @@
 	/** Keep features above the grid and the selection outline on top of everything */
 	function restack() {
 		if (!map) return;
+		reachAreaLayer?.bringToFront();
+		reachPartLayer?.bringToFront();
+		reachLineLayer?.bringToFront();
+		reachPinLayer?.bringToFront();
 		cropPlotLayer?.bringToFront();
 		if (selectedCropPlot) cropPlotById.get(selectedCropPlot)?.bringToFront();
 		for (const type of DRAW_ORDER) {
@@ -300,11 +332,183 @@
 		});
 	});
 
+	let reachAreaLayer: Leaflet.GeoJSON | null = null;
+	let reachLineLayer: Leaflet.GeoJSON | null = null;
+	let reachPartLayer: Leaflet.GeoJSON | null = null;
+	let reachPinLayer: Leaflet.FeatureGroup | null = null;
+
+	/** The grid cell under a point, for a click on a land part */
+	function cellAt(ll: Leaflet.LatLng): string | null {
+		for (const [id, cell] of cellLayers) {
+			if (!cell.getBounds().contains(ll)) continue;
+			const ring = (cell.getLatLngs() as Leaflet.LatLng[][])[0] ?? [];
+			let inside = false;
+			for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+				const a = ring[i];
+				const b = ring[j];
+				if (a.lat > ll.lat !== b.lat > ll.lat && ll.lng < ((b.lng - a.lng) * (ll.lat - a.lat)) / (b.lat - a.lat) + a.lng)
+					inside = !inside;
+			}
+			if (inside) return id;
+		}
+		return null;
+	}
+
+	$effect(() => {
+		const fc = reachAreas;
+		if (!L || !map) return;
+		const leaflet = L;
+		const m = map;
+		untrack(() => {
+			reachAreaLayer?.remove();
+			reachAreaLayer = null;
+			if (!fc) return;
+			reachAreaLayer = leaflet.geoJSON(fc, <RenderedGeoJSONOptions>{
+				renderer: vectorRenderer!,
+				style: (f) => reachAreaStyle(String(f?.properties?.canal)),
+				onEachFeature: (f, layer) => {
+					const canal = String(f.properties?.canal);
+					const path = layer as Leaflet.Path;
+					path.on('mouseover', (e: Leaflet.LeafletMouseEvent) => {
+						path.setStyle({ weight: 2.5, color: '#f59e0b', opacity: 1 });
+						const tip = reachAreaTooltip(canal);
+						if (tip) path.bindTooltip(tip, { sticky: true, className: 'tlab-canal-tip' }).openTooltip(e.latlng);
+					});
+					path.on('mouseout', () => {
+						path.setStyle(reachAreaStyle(canal));
+						path.unbindTooltip();
+					});
+					path.on('click', (e: Leaflet.LeafletMouseEvent) => {
+						leaflet.DomEvent.stop(e);
+						path.unbindTooltip();
+						onReachArea(canal);
+					});
+				}
+			});
+			reachAreaLayer.addTo(m);
+			restack();
+		});
+	});
+
+	$effect(() => {
+		const fc = reachLines;
+		if (!L || !map) return;
+		const leaflet = L;
+		const m = map;
+		untrack(() => {
+			reachLineLayer?.remove();
+			reachLineLayer = null;
+			if (!fc) return;
+			reachLineLayer = leaflet.geoJSON(fc, <RenderedGeoJSONOptions>{
+				renderer: vectorRenderer!,
+				interactive: false,
+				style: () => ({ color: '#1e3a8a', weight: 1.6, opacity: 0.85 })
+			});
+			reachLineLayer.addTo(m);
+			restack();
+		});
+	});
+
+	$effect(() => {
+		const fc = reachParts;
+		if (!L || !map) return;
+		const leaflet = L;
+		const m = map;
+		untrack(() => {
+			reachPartLayer?.remove();
+			reachPartLayer = null;
+			if (!fc) return;
+			reachPartLayer = leaflet.geoJSON(fc, <RenderedGeoJSONOptions>{
+				renderer: vectorRenderer!,
+				style: (f) => reachPartStyle(f?.properties ?? {}),
+				onEachFeature: (f, layer) => {
+					const path = layer as Leaflet.Path;
+					const props = f.properties ?? {};
+					path.on('mouseover', (e: Leaflet.LeafletMouseEvent) => {
+						path.setStyle({ weight: 2.5, color: '#f59e0b', opacity: 1 });
+						const tip = reachPartTooltip(props);
+						if (tip) path.bindTooltip(tip, { sticky: true, className: 'tlab-canal-tip' }).openTooltip(e.latlng);
+					});
+					path.on('mouseout', () => {
+						path.setStyle(reachPartStyle(props));
+						path.unbindTooltip();
+					});
+					path.on('click', (e: Leaflet.LeafletMouseEvent) => {
+						leaflet.DomEvent.stop(e);
+						path.unbindTooltip();
+						const id = cellAt(e.latlng);
+						if (id && id !== selectedCellId) onCellSelect(id);
+					});
+				}
+			});
+			reachPartLayer.addTo(m);
+			restack();
+		});
+	});
+
+	$effect(() => {
+		const pins = reachPins;
+		if (!L || !map) return;
+		const leaflet = L;
+		const m = map;
+		untrack(() => {
+			reachPinLayer?.remove();
+			reachPinLayer = null;
+			if (!pins.length) return;
+			reachPinLayer = leaflet.featureGroup(
+				pins.map((p) =>
+					p.label
+						? leaflet.marker(p.at, {
+								interactive: false,
+								zIndexOffset: 1000,
+								icon: leaflet.divIcon({
+									className: '',
+									html: `<div class="tlab-reach-pin${p.end ? ' end' : ''}">${p.label}</div>`,
+									iconSize: undefined
+								})
+							})
+						: leaflet
+						.circleMarker(p.at, { renderer: vectorRenderer!, radius: 5, color: '#fff', weight: 1.5, fillColor: '#c2412d', fillOpacity: 1 })
+						.on('mouseover', (e: Leaflet.LeafletMouseEvent) => {
+							const tip = reachAreaTooltip(p.canal);
+							if (tip) (e.target as Leaflet.CircleMarker).bindTooltip(tip, { className: 'tlab-canal-tip' }).openTooltip();
+						})
+						.on('click', (e: Leaflet.LeafletMouseEvent) => {
+							leaflet.DomEvent.stop(e);
+							onReachArea(p.canal);
+						})
+				)
+			);
+			reachPinLayer.addTo(m);
+			restack();
+		});
+	});
+
+	// Season or opened distributary changed: restyle in place
+	$effect(() => {
+		void reachKey;
+		untrack(() => {
+			reachAreaLayer?.eachLayer((l) => {
+				const f = (l as Leaflet.Layer & { feature?: GeoJSON.Feature }).feature;
+				(l as Leaflet.Path).setStyle(reachAreaStyle(String(f?.properties?.canal)));
+			});
+			reachPartLayer?.eachLayer((l) => {
+				const f = (l as Leaflet.Layer & { feature?: GeoJSON.Feature }).feature;
+				(l as Leaflet.Path).setStyle(reachPartStyle(f?.properties ?? {}));
+			});
+		});
+	});
+
 	let cropPlotLayer: Leaflet.GeoJSON | null = null;
 	const cropPlotById = new Map<string, Leaflet.Path>();
 
 	function cropPlotStyle(pid: string): Leaflet.PathOptions {
 		const fill = cropPlotFills.get(pid);
+		if (reachPlotLook && pid !== selectedCropPlot) {
+			return fill
+				? { color: fill, weight: 0.6, opacity: 1, fillColor: fill, fillOpacity: 0.65 }
+				: { color: '#ffffff', weight: 1, opacity: 0.85, fillOpacity: 0 };
+		}
 		if (pid === selectedCropPlot) return { color: '#f472b6', weight: 3, opacity: 1, fillColor: fill ?? '#ffffff', fillOpacity: fill ? 0.95 : 0.1 };
 		return {
 			color: '#ffffff',
@@ -474,7 +678,7 @@
 			{
 				maxZoom: 19,
 				attribution:
-					'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
+					'Tiles © Esri — Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community'
 			}
 		);
 		const osm = leaflet.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -641,7 +845,11 @@
 	let focusImagery: Leaflet.TileLayer | null = null;
 	/** The whole-area view always shows its plots: the area is small, and there is no grid to fall back to */
 	const plotZoom = $derived(areaView || zoom >= FOCUS_ZOOM);
-	const focused = $derived(focusCover && plotZoom);
+	/**
+	 * Plain imagery outside the area, only in the whole-area view. Over a grid it would hide every other
+	 * cell's colour (and, with no cell selected, the whole grid once a small region opens zoomed in)
+	 */
+	const focused = $derived(focusCover && plotZoom && areaView);
 	/** Cadastral parcels only when they can be seen; otherwise the cell choropleth stays on. */
 	const cropPlotsVisible = $derived(cropPlots != null && plotZoom);
 	/** Google ALU farm plots in the selected cell, same zoom rule as crop-survey parcels. */
@@ -1183,6 +1391,13 @@
 		if (bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 18 });
 	}
 
+	/** Frame a GeoJSON geometry or feature collection */
+	export function zoomToGeo(geo: GeoJSON.GeoJsonObject, maxZoom = 14) {
+		if (!map || !L) return;
+		const b = L.geoJSON(geo).getBounds();
+		if (b.isValid()) map.fitBounds(b, { padding: [40, 40], maxZoom });
+	}
+
 	export function zoomToDistrict() {
 		if (map && boundaryLayer) map.fitBounds(boundaryLayer.getBounds(), { padding: [20, 20] });
 	}
@@ -1201,6 +1416,41 @@
 </div>
 
 <style>
+	/* The water map's stop sign: a red label hanging below the point */
+	:global(.tlab-reach-pin) {
+		position: absolute;
+		transform: translate(-50%, 10px);
+		white-space: nowrap;
+		border-radius: 8px;
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+		background: #c2412d;
+		color: #fff;
+		font: 700 13px 'Montserrat', sans-serif;
+		padding: 5px 10px;
+		border: 2px solid #fff;
+	}
+
+	:global(.tlab-reach-pin::after) {
+		content: '';
+		position: absolute;
+		left: 50%;
+		top: -9px;
+		margin-left: -7px;
+		border: 7px solid transparent;
+		border-top: 0;
+		border-bottom-color: #fff;
+	}
+
+	:global(.tlab-reach-pin.end) {
+		transform: translate(calc(-100% + 24px), 10px);
+	}
+
+	:global(.tlab-reach-pin.end::after) {
+		left: auto;
+		right: 17px;
+		margin-left: 0;
+	}
+
 	.tlab-map-host {
 		position: relative;
 		width: 100%;

@@ -1,8 +1,9 @@
 """T-Lab layers (district boundary, canal network, water need per cell, soil moisture, crop survey) read from the project S3 bucket.
 
 Object keys come from TLAB_BOUNDARY_KEY, TLAB_CANALS_KEY, TLAB_WATER_KEY, TLAB_SM_KEY,
-TLAB_SM_PREFIX (soil moisture frames), TLAB_CROPS_KEY, TLAB_VILLAGES_KEY and
-TLAB_PLOTS_PREFIX (crop survey parcels per village) in the environment.
+TLAB_SM_PREFIX (soil moisture frames), TLAB_CROPS_KEY, TLAB_VILLAGES_KEY,
+TLAB_PLOTS_PREFIX (crop survey parcels per village), TLAB_REACH_KEY, TLAB_REACH_PARTS_KEY and
+TLAB_REACH_PREFIX (TLBC canal reach per distributary and cell, its land parts, and farm fields per cell) in the environment.
 
 Sources stay in the bucket in their native CRS; each request gets a WGS84 GeoJSON
 conversion held in memory and revalidated against the object's ETag every
@@ -168,12 +169,21 @@ LAYERS = {
     "crops": _Layer("TLAB_CROPS_KEY", lambda raw: raw, "application/json", "gzip", "Raichur_crop_survey.json.gz"),
     # KGIS village outlines written by scripts/build_tlab_plots.py
     "villages": _Layer("TLAB_VILLAGES_KEY", lambda raw: raw, "application/geo+json", "gzip", "Raichur_villages.geojson.gz"),
+    # TLBC canal reach per rabi season, per cell and distributary, written by scripts/build_tlab_canal_reach.py
+    "reach": _Layer("TLAB_REACH_KEY", lambda raw: raw, "application/json", "gzip", "Raichur_canal_reach.json.gz"),
+    "reach-parts": _Layer(
+        "TLAB_REACH_PARTS_KEY", lambda raw: raw, "application/geo+json", "gzip", "Raichur_canal_reach_parts.geojson.gz"
+    ),
 }
 
 PLOTS_PREFIX = os.environ.get("TLAB_PLOTS_PREFIX", "Raichur_crop_plots/")
 PLOTS_CACHE = 200
 _plots: dict[str, _Layer] = {}
 _plots_lock = threading.Lock()
+
+REACH_PREFIX = os.environ.get("TLAB_REACH_PREFIX", "Raichur_canal_reach_plots/")
+_reach: dict[str, _Layer] = {}
+_reach_lock = threading.Lock()
 
 SM_PREFIX = os.environ.get("TLAB_SM_PREFIX", "Raichur_soil_moisture/")
 SM_FRAME_CACHE = 64
@@ -215,6 +225,22 @@ def village_plots(village: str, request: Request):
         _plots[village] = entry
         while len(_plots) > PLOTS_CACHE:
             _plots.pop(next(iter(_plots)))
+    return _respond(entry, request)
+
+
+@router.get("/reach/{cell}.json")
+def reach_plots(cell: str, request: Request):
+    """Farm fields of one S2 cell with their canal reach answer per year, written by scripts/build_tlab_canal_reach.py."""
+    if not (cell.isdigit() and len(cell) <= 20):
+        raise HTTPException(status_code=404, detail="Unknown cell")
+    with _reach_lock:
+        entry = _reach.pop(cell, None)
+        if entry is None:
+            entry = _Layer("TLAB_REACH_PREFIX", lambda raw: raw, "application/geo+json", "gzip")
+            entry.key = f"{REACH_PREFIX}{cell}.json"
+        _reach[cell] = entry
+        while len(_reach) > PLOTS_CACHE:
+            _reach.pop(next(iter(_reach)))
     return _respond(entry, request)
 
 

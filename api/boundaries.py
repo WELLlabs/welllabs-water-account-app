@@ -12,6 +12,8 @@ the full geometries never stay in memory.
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import logging
 import os
 import tempfile
@@ -43,6 +45,11 @@ BOUNDARY_DIR = Path(os.environ.get("BOUNDARY_DIR", ROOT / "data" / "boundaries")
 CACHE_DIR = Path(os.environ.get("BOUNDARY_CACHE_DIR", Path(tempfile.gettempdir()) / "welllabs-boundaries"))
 # Equal-area CRS for km² in the index
 AREA_CRS = 6933
+# Features read at a time while indexing: the district file is 50 MB of detailed outlines,
+# which take ~350 MB as shapes if read whole
+BATCH = int(os.environ.get("BOUNDARY_INDEX_BATCH", "64"))
+# Bump when Entry or a build function changes, so saved indexes are rebuilt
+INDEX_FORMAT = "1"
 
 STATES = {
     "AN": "Andaman and Nicobar Islands", "AP": "Andhra Pradesh", "AR": "Arunachal Pradesh", "AS": "Assam",
@@ -140,13 +147,39 @@ class _Source:
         self._load(dest, head["ETag"])
         self.checked = time.monotonic()
 
+    def _saved(self, version: str) -> Path:
+        """Where the index of this file version is kept, so a restart or deploy does not rebuild it."""
+        parts = [INDEX_FORMAT, self.key, version]
+        if self is COMMANDS:
+            # Command areas are labelled from the district map, so its version is part of theirs
+            with DISTRICTS.lock:
+                DISTRICTS._refresh()
+                parts.append(DISTRICTS.etag or "")
+        digest = hashlib.sha1("|".join(parts).encode()).hexdigest()[:16]
+        return CACHE_DIR / f"index-{Path(self.key).stem}-{digest}.json"
+
     def _load(self, path: Path, version: str) -> None:
+        saved = self._saved(version)
         try:
-            entries = self.build(self, path)
-        except HTTPException:
-            raise
-        except Exception as e:
-            raise HTTPException(status_code=502, detail=f"Could not index {self.key}: {e}") from e
+            entries = [Entry(**e) for e in orjson.loads(saved.read_bytes())]
+        except (OSError, ValueError, TypeError):
+            entries = None
+        if entries is None:
+            try:
+                entries = self.build(self, path)
+            except HTTPException:
+                raise
+            except Exception as e:
+                raise HTTPException(status_code=502, detail=f"Could not index {self.key}: {e}") from e
+            try:
+                CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                for old in CACHE_DIR.glob(f"index-{Path(self.key).stem}-*.json"):
+                    old.unlink(missing_ok=True)
+                tmp = saved.with_suffix(".part")
+                tmp.write_bytes(orjson.dumps([dataclasses.asdict(e) for e in entries]))
+                tmp.replace(saved)
+            except OSError as e:
+                log.warning("Could not save the %s index: %s", self.key, e)
         entries.sort(key=lambda e: (e.name.lower(), e.state, e.district))
         self.entries = {e.id: e for e in entries}
         self.body = orjson.dumps({"items": [e.public() for e in entries]})
@@ -176,39 +209,58 @@ class _Source:
         }
 
 
-def _read_with_fids(path: Path, columns: list[str]) -> gpd.GeoDataFrame:
-    gdf = pyogrio.read_dataframe(path, columns=columns, fid_as_index=True)
-    if gdf.crs is None:
-        gdf = gdf.set_crs(4326)
-    elif not gdf.crs.equals("EPSG:4326"):
-        raise ValueError(f"expected WGS84, got {gdf.crs}")
-    return gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
+def _batches(path: Path, columns: list[str]):
+    """The file's non-empty features, BATCH at a time, indexed by FID, so the whole file's shapes never sit in memory."""
+    total = pyogrio.read_info(path)["features"]
+    for skip in range(0, total, BATCH):
+        gdf = pyogrio.read_dataframe(path, columns=columns, fid_as_index=True, skip_features=skip, max_features=BATCH)
+        if gdf.crs is None:
+            gdf = gdf.set_crs(4326)
+        elif not gdf.crs.equals("EPSG:4326"):
+            raise ValueError(f"expected WGS84, got {gdf.crs}")
+        yield gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
+
+
+def _summaries(path: Path, columns: list[str], points: bool = False) -> pd.DataFrame:
+    """Attributes, area in km² and (with points) a point inside each feature, without the outlines."""
+    parts = []
+    for gdf in _batches(path, columns):
+        df = pd.DataFrame(gdf.drop(columns="geometry"))
+        df["area_km2"] = gdf.geometry.to_crs(AREA_CRS).area / 1e6
+        if points:
+            df["point"] = gdf.geometry.representative_point()
+        parts.append(df)
+    return pd.concat(parts) if parts else pd.DataFrame(columns=[*columns, "area_km2"])
 
 
 def _build_districts(_: _Source, path: Path) -> list[Entry]:
-    gdf = _read_with_fids(path, ["district_c", "District", "State"])
-    area = gdf.geometry.to_crs(AREA_CRS).area / 1e6
+    df = _summaries(path, ["district_c", "District", "State"])
     return [
         Entry(
             id=_text(row.district_c) or str(fid),
             name=_text(row.District) or f"District {fid}",
             fids=[int(fid)],
             state=_state(row.State),
-            area_km2=float(area.loc[fid]),
+            area_km2=float(row.area_km2),
         )
-        for fid, row in gdf.iterrows()
+        for fid, row in df.iterrows()
     ]
 
 
-def _district_lookup() -> Optional[gpd.GeoDataFrame]:
-    """District names for points, to label canal commands that have no name or state."""
+def _districts_at(points: gpd.GeoDataFrame) -> Optional[pd.DataFrame]:
+    """District and state for each point, to label canal commands that have no name or state."""
     try:
         with DISTRICTS.lock:
             DISTRICTS._refresh()
             path = DISTRICTS.path
         if path is None:
             return None
-        return _read_with_fids(path, ["District", "State"])
+        found = []
+        for districts in _batches(path, ["District", "State"]):
+            hits = gpd.sjoin(points, districts, how="inner", predicate="within")
+            found.append(hits[["District", "State"]])
+        hits = pd.concat(found)
+        return hits[~hits.index.duplicated()].reindex(points.index)
     except Exception as e:
         log.warning("Canal commands indexed without district names: %s", e)
         return None
@@ -233,16 +285,14 @@ SEPARATE_SOURCES = {"wbadmip"}
 
 def _build_commands(_: _Source, path: Path) -> list[Entry]:
     """Command areas from scripts/build_command_areas.py: one row per polygon, with its source."""
-    gdf = _read_with_fids(path, ["name", "state", "type", "status", "code", "cca_ha", "source", "detail"])
-    area = gdf.geometry.to_crs(AREA_CRS).area / 1e6
-    points = gpd.GeoDataFrame(geometry=gdf.geometry.representative_point(), index=gdf.index, crs=gdf.crs)
+    gdf = _summaries(path, ["name", "state", "type", "status", "code", "cca_ha", "source", "detail"], points=True)
+    area = gdf["area_km2"]
+    points = gpd.GeoDataFrame(geometry=gpd.GeoSeries(gdf.pop("point").to_numpy(), index=gdf.index, crs=4326))
 
     district = pd.Series("", index=gdf.index)
     district_state = pd.Series("", index=gdf.index)
-    lookup = _district_lookup()
-    if lookup is not None:
-        hits = gpd.sjoin(points, lookup, how="left", predicate="within")
-        hits = hits[~hits.index.duplicated()]
+    hits = _districts_at(points)
+    if hits is not None:
         district = hits["District"].map(_text)
         district_state = hits["State"].map(_state)
 

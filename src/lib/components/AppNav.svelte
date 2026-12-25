@@ -60,10 +60,10 @@
 
 	afterNavigate(() => (openGroup = null));
 
-	/** The TLab app pages are full-width, so the nav spans the window there and lines up with them */
-	const fullWidth = $derived(/^\/explorers\/tlab\/app(\/|$)/.test($page.url.pathname));
+	/** The Aqua Harvest app pages are full-width, so the nav spans the window there and lines up with them */
+	const fullWidth = $derived(/^\/explorers\/aquaharvest\/app(\/|$)/.test($page.url.pathname));
 
-	/** Signing in from the TLab landing page goes on to Your projects; elsewhere it comes back to the page */
+	/** Signing in from the Aqua Harvest landing page goes on to Your projects; elsewhere it comes back to the page */
 	const onLanding = $derived(($page.url.pathname.replace(/\/$/, '') || '/') === TLAB_LANDING);
 
 	function isActive(href: string, exact = false): boolean {
@@ -108,7 +108,7 @@
 					class="truncate text-lg font-semibold text-[#1b75e0] no-underline hover:text-[#00296b] sm:text-xl"
 					style="font-family: 'Montserrat', sans-serif"
 				>
-					TLab Data Explorer
+					Aqua Harvest
 				</a>
 			</div>
 		{:else}
@@ -189,7 +189,7 @@
 						? 'border-[#1b75e0] bg-[#1b75e0]/10 text-[#1b75e0]'
 						: 'border-[color-mix(in_srgb,#00296b_18%,white)] text-[#00296b] hover:border-[#1b75e0] hover:text-[#1b75e0]'}"
 				>
-					Docs
+					How it works
 				</a>
 			{/if}
 

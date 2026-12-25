@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+from array import array
 import json
 import logging
 import os
@@ -231,8 +232,46 @@ COLLECT_CONCURRENCY = int(os.environ.get("MARKET_COLLECT_CONCURRENCY", "2"))
 ALL_COMMODITIES = sorted({c for names in COMMODITIES.values() for c in names})
 
 _http: Optional[httpx.AsyncClient] = None
-# date → {"commodities": {name: [[state, district, market, modal ₹/q], …]}, "fetchedAt": {name: epoch}}
+# date → {"commodities": {name: _Rows of (state, district, market, modal ₹/q)}, "fetchedAt": {name: epoch}}
 _days: dict[datetime.date, dict] = {}
+# Each (state, district, market) once: a few thousand places stand behind ~200k reports
+_places: list[tuple[str, str, str]] = []
+_place_ids: dict[tuple[str, str, str], int] = {}
+
+
+class _Rows:
+    """One commodity's reports for a day, packed as place ids and prices (~12 bytes a report, not ~300)."""
+
+    __slots__ = ("place", "price")
+
+    def __init__(self, rows) -> None:
+        self.place = array("I")
+        self.price = array("d")
+        for state, district, market, price in rows:
+            key = (state, district, market)
+            i = _place_ids.get(key)
+            if i is None:
+                i = _place_ids[key] = len(_places)
+                _places.append(key)
+            self.place.append(i)
+            self.price.append(float(price))
+
+    def __len__(self) -> int:
+        return len(self.price)
+
+    def __iter__(self):
+        for i, price in zip(self.place, self.price):
+            yield (*_places[i], price)
+
+
+def _pack(entry: dict) -> dict:
+    entry["commodities"] = {c: _Rows(rows) for c, rows in entry.get("commodities", {}).items()}
+    entry.setdefault("fetchedAt", {})
+    return entry
+
+
+def _dump(entry: dict) -> str:
+    return json.dumps(entry, separators=(",", ":"), default=lambda rows: [list(r) for r in rows])
 _collector: Optional[asyncio.Task] = None
 _status: dict[str, Any] = {"running": False, "lastRun": None, "lastError": None, "requests": 0}
 
@@ -285,7 +324,7 @@ def _day_path(day: datetime.date) -> Path:
 
 
 def _save_day(day: datetime.date) -> None:
-    body = json.dumps(_days[day], separators=(",", ":"))
+    body = _dump(_days[day])
     try:
         DAYS_DIR.mkdir(parents=True, exist_ok=True)
         tmp = _day_path(day).with_suffix(".tmp")
@@ -308,7 +347,7 @@ def _load_days() -> None:
             try:
                 day = datetime.date.fromisoformat(f.stem)
                 if day >= cutoff:
-                    _days[day] = json.loads(f.read_text())
+                    _days[day] = _pack(json.loads(f.read_text()))
             except (ValueError, OSError):
                 continue
     if not BUCKET:
@@ -324,9 +363,10 @@ def _load_days() -> None:
                 continue
             if day < cutoff or day in _days:
                 continue
-            _days[day] = json.loads(s3.get_object(Bucket=BUCKET, Key=obj["Key"])["Body"].read())
+            raw = s3.get_object(Bucket=BUCKET, Key=obj["Key"])["Body"].read()
+            _days[day] = _pack(json.loads(raw))
             DAYS_DIR.mkdir(parents=True, exist_ok=True)
-            _day_path(day).write_text(json.dumps(_days[day], separators=(",", ":")))
+            _day_path(day).write_bytes(raw)
     except Exception as e:
         log.warning("Could not read mandi prices from S3: %s", e)
 
@@ -363,7 +403,7 @@ async def _collect_once() -> int:
                 _status["lastError"] = f"{day} {commodity}: {e}"
                 return
             entry = _days.setdefault(day, {"commodities": {}, "fetchedAt": {}})
-            entry["commodities"][commodity] = rows
+            entry["commodities"][commodity] = _Rows(rows)
             entry["fetchedAt"][commodity] = time.time()
             _save_day(day)
 

@@ -68,7 +68,7 @@
 
 	// ── Projects (signed-in users only; the demo works without them) ──
 	const SOURCE_LABEL: Record<string, string> = { districts: 'District', commands: 'Canal command', upload: 'Uploaded' };
-	let aois = $state<SavedAoi[] | null>(null);
+	let aois = $state.raw<SavedAoi[] | null>(null);
 	let aoisBusy = $state(false);
 	let aoiError = $state<string | null>(null);
 	let needSignIn = $state(false);
@@ -80,7 +80,7 @@
 	let pickedFrom = $state<string | null>(null);
 	/** The open project (its UUID is in the URL), or null for an unsaved boundary */
 	let projectId = $state<string | null>(null);
-	let project = $state<SavedAoi | null>(null);
+	let project = $state.raw<SavedAoi | null>(null);
 	let projectError = $state<string | null>(null);
 	/** Region key whose loaded data was last saved to the project */
 	let savedFor = $state<string | null>(null);
@@ -130,7 +130,7 @@
 
 	/**
 	 * Who may see the app: signed-in visitors, anyone opening a project link, and visitors who came
-	 * through the landing page. Anyone else opening /explorers/tlab/app directly goes to the landing page.
+	 * through the landing page. Anyone else opening /explorers/aquaharvest/app directly goes to the landing page.
 	 */
 	const toLanding = $derived(auth.ready && !signedIn && !routeId && !cameFromLanding());
 	$effect(() => {
@@ -138,9 +138,9 @@
 		else if (auth.ready) markTlabEntry();
 	});
 
-	// Breadcrumbs: TLab › Your projects › the open area
+	// Breadcrumbs: Aqua Harvest › Your projects › the open area
 	useBreadcrumbs(() => {
-		const trail: Crumb[] = [{ label: 'TLab', href: TLAB_LANDING }];
+		const trail: Crumb[] = [{ label: 'Aqua Harvest', href: TLAB_LANDING }];
 		if (signedIn) trail.push({ label: 'Your projects', href: TLAB_APP, action: backToStart });
 		if (stage === 'upload' || (stage === 'preview' && !projectId)) trail.push({ label: signedIn ? 'New project' : 'Choose an area' });
 		else if (stage === 'opening' || stage === 'signin' || stage === 'missing') trail.push({ label: 'Project' });
@@ -167,7 +167,7 @@
 		stage = next;
 	}
 
-	// The URL picks the project: /explorers/tlab/app/<uuid> opens it, /explorers/tlab/app is the start
+	// The URL picks the project: /explorers/aquaharvest/app/<uuid> opens it, /explorers/aquaharvest/app is the start
 	$effect(() => {
 		const id = routeId;
 		if (!auth.ready) return;
@@ -306,7 +306,7 @@
 		if (stage === 'loading' && load.core === 'done' && region) stage = 'ready';
 	});
 
-	/** A new boundary always starts outside any project, at /explorers/tlab/app */
+	/** A new boundary always starts outside any project, at /explorers/aquaharvest/app */
 	async function useRegion(r: ExplorerRegion, src: string) {
 		if (projectId || routeId) {
 			reset('preview');
@@ -439,7 +439,7 @@
 />
 
 <svelte:head>
-	<title>{projectId && displayName ? `${displayName} · ` : ''}TLab - Crop, Water, Revenue</title>
+	<title>{projectId && displayName ? `${displayName} · ` : ''}Aqua Harvest - Crop, Water, Revenue</title>
 </svelte:head>
 
 {#snippet saveStatusLine()}

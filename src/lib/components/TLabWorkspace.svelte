@@ -6,6 +6,8 @@
 	import TLabWaterPanel from '$lib/components/TLabWaterPanel.svelte';
 	import TLabEtPanel from '$lib/components/TLabEtPanel.svelte';
 	import TLabSmPanel from '$lib/components/TLabSmPanel.svelte';
+	import TLabReachPanel from '$lib/components/TLabReachPanel.svelte';
+	import { AET_COLORS, CANAL_KINDS, CANAL_KIND_ORDER, REACH_GROUPS, REACH_GROUP_ORDER, TLabReach, canalKind, fmt1, fmtHa as fmtReachHa, groupColor, groupHa, mainGroup, reachFill, type ReachCode } from '$lib/tlabReach.svelte';
 	import TLabCropPanel from '$lib/components/TLabCropPanel.svelte';
 	import TLabGapiPanel from '$lib/components/TLabGapiPanel.svelte';
 	import TLabWaterDistrictPanel from '$lib/components/TLabWaterDistrictPanel.svelte';
@@ -81,8 +83,8 @@
 	}
 	const regionName = $derived(explorer ? (region?.name ?? 'Uploaded region') : 'Raichur district');
 
-	let grid = $state<GeoJSON.FeatureCollection | null>(null);
-	let boundary = $state<GeoJSON.FeatureCollection | null>(null);
+	let grid = $state.raw<GeoJSON.FeatureCollection | null>(null);
+	let boundary = $state.raw<GeoJSON.FeatureCollection | null>(null);
 	let geometryError = $state<string | null>(null);
 
 	let selectedCellId = $state<string | null>(null);
@@ -101,7 +103,7 @@
 		const [w, s, e, n] = region.bounds;
 		return [[w, s], [e, s], [e, n], [w, n], [w, s]];
 	});
-	let data = $state<AgriCellResponse | null>(null);
+	let data = $state.raw<AgriCellResponse | null>(null);
 	let loading = $state(false);
 	let fetchError = $state<string | null>(null);
 	let includeNonAg = $state(true);
@@ -129,6 +131,7 @@
 		tbp: false,
 		gbwp: false,
 		sm: false,
+		reach: false,
 		crops: false,
 		boundaries: false,
 		villages: false,
@@ -158,6 +161,11 @@
 	const SOURCES: Record<string, LayerSource[]> = {
 		water: [AGRI_SOURCE, { label: 'WELL Labs crop water budgets (CSV)', href: '/total_water_needed.csv' }],
 		landscape: [AGRI_SOURCE],
+		revenue: [
+			AGRI_SOURCE,
+			{ label: 'Agmarknet mandi prices (data.gov.in)', href: 'https://www.data.gov.in/resource/variety-wise-daily-market-prices-data-commodity' },
+			{ label: 'DES district crop yields', href: 'https://desagri.gov.in/' }
+		],
 		et: [
 			{
 				label: 'NRSC/ISRO Bhuvan NHP actual evapotranspiration (SNPP-VIIRS)',
@@ -202,6 +210,12 @@
 			},
 			{ label: 'WELL Labs relative soil moisture (change detection); not published as a public product' }
 		],
+		reach: [
+			{ label: 'WELL Labs TLBC water map (11 Dec 2026)', href: 'https://d54-water-map.vercel.app' },
+			{ label: 'MODIS plant water use and Sentinel-2 greenness, rabi (Jan–Mar) 2019-20 to 2024-25' },
+			{ label: 'Farm field outlines: Google Agricultural Understanding API, through T-Lab' },
+			{ label: 'Distributary lines: India-WRIS', href: 'https://indiawris.gov.in/wris/' }
+		],
 		crops: [
 			{ label: 'Karnataka crop survey (Dept. of Agriculture)', href: 'https://cropsurvey.karnataka.gov.in/' },
 			{ label: 'WELL Labs Raichur FRUITS scrape (raichur_raw on S3); not a public catalog' },
@@ -220,6 +234,7 @@
 	const RESOLUTION: Record<string, string> = {
 		water: 'S2 level 13 (~1.3 km); plot outlines from Google ALU',
 		landscape: 'Field polygons in the selected S2 level-13 cell',
+		revenue: 'Per S2 level-13 cell (~1.3 km) and per plot; prices per mandi, yields per district',
 		et: '750 m, monthly (SNPP-VIIRS energy balance)',
 		etWapor: '300 m, monthly (WaPOR v3 L1-AETI-M)',
 		pcp: '~5 km, monthly (WaPOR v3 L1-PCP-M / CHIRPS)',
@@ -227,6 +242,7 @@
 		tbp: '300 m, annual (WaPOR v3 L1-TBP-A)',
 		gbwp: '300 m, annual (WaPOR v3 L1-GBWP-A)',
 		sm: '250 m (from 10 m Sentinel-1 RTC)',
+		reach: 'Distributary land parts (laterals or km stretches); farm fields after a cell click',
 		crops: 'Survey-number extents from raichur_raw on S3; parcels after a cell click',
 		boundaries: 'Vector (district / WUCS)',
 		villages: 'KGIS village polygons',
@@ -259,7 +275,7 @@
 	/** Data layers colour the whole district, so only one is shown at a time */
 	/** Flip to restore the NRSC Bhuvan ET sidebar layer (API still lives in api/hydro.py). */
 	const SHOW_NRSC_ET = false;
-	type DataLayer = 'water' | 'revenue' | 'landscape' | 'et' | 'etWapor' | 'pcp' | 'npp' | 'tbp' | 'gbwp' | 'sm' | 'crops';
+	type DataLayer = 'water' | 'revenue' | 'landscape' | 'et' | 'etWapor' | 'pcp' | 'npp' | 'tbp' | 'gbwp' | 'sm' | 'reach' | 'crops';
 	let dataLayer = $state<DataLayer | null>('landscape');
 	const showWater = $derived(dataLayer === 'water');
 	const showRevenue = $derived(dataLayer === 'revenue');
@@ -271,6 +287,7 @@
 	const showTbp = $derived(dataLayer === 'tbp');
 	const showGbwp = $derived(dataLayer === 'gbwp');
 	const showSm = $derived(dataLayer === 'sm');
+	const showReach = $derived(dataLayer === 'reach');
 	const showCrops = $derived(dataLayer === 'crops');
 	const hydroLayers = ['et', 'etWapor', 'pcp', 'npp', 'tbp', 'gbwp'] as const;
 
@@ -278,12 +295,13 @@
 		dataLayer = on ? layer : dataLayer === layer ? null : dataLayer;
 		if (dataLayer !== 'landscape') selectedFeature = null;
 		if (!on) return;
-		for (const k of ['water', 'revenue', 'landscape', 'et', 'etWapor', 'pcp', 'npp', 'tbp', 'gbwp', 'sm', 'crops'] as const)
+		for (const k of ['water', 'revenue', 'landscape', 'et', 'etWapor', 'pcp', 'npp', 'tbp', 'gbwp', 'sm', 'reach', 'crops'] as const)
 			openSec[k] = k === layer;
 		if ((hydroLayers as readonly string[]).includes(layer)) etPanelHidden = false;
 		if (layer === 'water') waterPanelHidden = false;
 		if (layer === 'revenue') revenuePanelHidden = false;
 		if (layer === 'sm') smPanelHidden = false;
+		if (layer === 'reach') reachPanelHidden = false;
 		if (layer === 'crops') cropPanelHidden = false;
 		if (layer === 'water' && water.status === 'error' && !explorer) void water.load();
 	}
@@ -705,6 +723,66 @@
 		return v == null ? null : `Soil wetness <strong>${v}%</strong>`;
 	}
 
+	const reach = new TLabReach();
+	const REACH_NO_FILLS = new Map<string, string>();
+	onDestroy(() => reach.clearCell());
+	let reachPanelHidden = $state(false);
+	let selectedReachPlot = $state<string | null>(null);
+	$effect(() => {
+		if (showReach) untrack(() => void reach.load());
+	});
+	// The selected cell's farm fields, once the layer and the cell are both in
+	$effect(() => {
+		const id = selectedCellId;
+		const ready = showReach && reach.status === 'done';
+		untrack(() => {
+			if (ready && id && id !== AREA_CELL && reach.has(id)) void reach.loadCell(id);
+			else if (!id || (ready && !reach.has(id))) reach.clearCell();
+		});
+	});
+	$effect(() => {
+		if (!showReach) {
+			selectedReachPlot = null;
+			untrack(() => reach.selectCanal(null));
+		}
+	});
+
+	function openReachCanal(name: string | null) {
+		reach.selectCanal(name);
+		reachPanelHidden = false;
+		const c = name ? reach.canals.find((x) => x.name === name) : null;
+		if (c?.outline) mapRef?.zoomToGeo(c.outline, 14);
+	}
+
+	/** Distributary land: its answer this season; faded behind the opened one */
+	function reachAreaStyle(canal: string) {
+		const k = reach.kinds.get(canal) ?? null;
+		const fill = k ? CANAL_KINDS[k].color : '#e5e7eb';
+		// With a distributary open, clicks go through to the grid cells underneath
+		const interactive = reach.canalName == null;
+		if (reach.canalName === canal) return { color: '#00296b', weight: 2.5, opacity: 1, fillColor: fill, fillOpacity: 0, interactive };
+		const faded = !interactive;
+		return { color: '#ffffff', weight: 1, opacity: faded ? 0.5 : 0.8, fillColor: fill, fillOpacity: faded ? 0.2 : 0.6, interactive };
+	}
+
+	function reachPartStyle(props: Record<string, unknown>) {
+		const code = (String(props.s ?? '')[reach.yearIdx] ?? '-') as ReachCode;
+		// As on the water map: coloured by water use, at 0.6, nearly clear once the farm fields show
+		const mm = (props.mm as (number | null)[] | null | undefined)?.[reach.yearIdx];
+		const fill = reachFill(code, mm);
+		return {
+			color: '#ffffff',
+			weight: 1,
+			opacity: 0.7,
+			fillColor: fill ?? '#ffffff',
+			fillOpacity: fill ? (reachPlots ? 0.06 : 0.6) : 0,
+			// The grid cells underneath take hover and clicks
+			interactive: false
+		};
+	}
+	const reachPlots = $derived(showReach && selectedCellId && reach.plotsCell === selectedCellId ? reach.plots : null);
+	const reachCellHa = $derived(showReach && selectedCellId ? reach.cellYear(selectedCellId) : null);
+
 	const smCellValue = $derived(
 		showSm && selectedCellId && soil.status === 'done' ? soil.cellValue(selectedCellId) : null
 	);
@@ -869,6 +947,11 @@
 			? market.status === 'done'
 				? market.fills
 				: null
+			: showReach
+			? // An open distributary: cells unfilled but live, so they hover and select
+				reach.canalName
+				? REACH_NO_FILLS
+				: null
 			: waterFromGapi
 			? waterFills
 			: showLandscape
@@ -880,6 +963,8 @@
 	const cellTooltip = (id: string) =>
 		showRevenue
 			? market.tooltip(id)
+			: showReach
+			? reach.tooltip(id)
 			: showCrops || waterFromSurvey ? crops.tooltip(id) : showLandscape ? landscapeTooltip(id) : waterTooltip(id);
 	const smRaster = $derived(showSm ? soil.frame : null);
 	let etPanelHidden = $state(false);
@@ -1253,6 +1338,8 @@
 		selectedCropPlot = null;
 		etPanelHidden = false;
 		smPanelHidden = false;
+		reachPanelHidden = false;
+		selectedReachPlot = null;
 		cropPanelHidden = false;
 		loadedDate = null;
 		void loadCell(cellId);
@@ -1271,9 +1358,11 @@
 		loadedDate = null;
 		selectedFeature = null;
 		selectedCropPlot = null;
+		selectedReachPlot = null;
 		loading = false;
 		fetchError = null;
 		water.clearCell();
+		reach.clearCell();
 		mapRef?.zoomToDistrict();
 	}
 
@@ -1320,9 +1409,9 @@
 	<aside class="tlab-side">
 		{#if explorer}
 			<div class="tlab-block">
-				<h1>TLab - Crop, Water, Revenue</h1>
+				<h1>Aqua Harvest - Crop, Water, Revenue</h1>
 				<p class="tlab-muted">
-					The T-Lab layers for your boundary. Every layer below was fetched for this region only.
+					The Aqua Harvest layers for your boundary. Every layer below was fetched for this region only.
 				</p>
 			</div>
 			{@render regionPanel?.()}
@@ -1597,6 +1686,7 @@
 			{:else}
 				<p class="tlab-muted tlab-xs">Turn this layer on to fetch mandi prices for the {explorer ? 'region' : 'district'}.</p>
 			{/if}
+			{@render sources('revenue')}
 		</TLabSection>
 
 
@@ -2327,6 +2417,136 @@
 		</TLabSection>
 
 		<TLabSection
+			title="Canal water reach"
+			subtitle="TLBC distributaries · how far canal water travels · rabi{reach.years.length ? ` ${reach.years[0]} to ${reach.years.at(-1)}` : ''}"
+			swatch="linear-gradient(135deg, {REACH_GROUPS.got.color}, {REACH_GROUPS.some.color}, {REACH_GROUPS.none.color})"
+			exclusive
+			on={showReach}
+			onToggle={(v) => setDataLayer('reach', v)}
+			bind:open={openSec.reach}
+		>
+			{#if reach.status === 'error'}
+				<p class="tlab-status tlab-error">
+					Canal reach layer unavailable: {reach.error}
+					<button type="button" class="tlab-link" onclick={() => reach.load()}>Try again</button>
+				</p>
+			{:else if reach.status !== 'done' || !reach.year}
+				<p class="tlab-muted tlab-xs">{showReach ? 'Loading canal reach…' : 'Select this layer to see where canal water reaches.'}</p>
+			{:else}
+				<div class="tlab-snap-head">
+					<span class="tlab-snap-title">Rabi season (Jan–Mar)</span>
+					<strong>{reach.year}</strong>
+				</div>
+				<div class="tlab-snap-row">
+					<button type="button" class="tlab-step" aria-label="Previous rabi season" disabled={reach.yearIdx <= 0} onclick={() => reach.step(-1)}>‹</button>
+					<input type="range" min="0" max={reach.years.length - 1} step="1" aria-label="Rabi season" bind:value={reach.yearIdx} />
+					<button type="button" class="tlab-step" aria-label="Next rabi season" disabled={reach.yearIdx >= reach.years.length - 1} onclick={() => reach.step(1)}>›</button>
+				</div>
+				<div class="tlab-snap-ends tlab-xs tlab-muted">
+					<span>{reach.years[0]}</span>
+					<span>{reach.years.at(-1)}</span>
+				</div>
+				{#if reach.shut}
+					<p class="tlab-status tlab-error tlab-xs">The canal was shut this season.</p>
+				{/if}
+
+				<div class="tlab-legend tlab-mt">
+					<div class="tlab-subcard-title">Every TLBC canal in Raichur, rabi {reach.year}</div>
+					<ul class="tlab-crop-key tlab-xs">
+						{#each CANAL_KIND_ORDER as k, i (k)}
+							<li>
+								<span class="tlab-layer-name"><span class="tlab-sm-chip" style:background={CANAL_KINDS[k].color}></span>{CANAL_KINDS[k].label}</span>
+							</li>
+						{/each}
+						<li>
+							<span class="tlab-layer-name"><span class="tlab-sm-chip tlab-reach-dot"></span>Red dot: where the water stops</span>
+						</li>
+					</ul>
+					<p class="tlab-muted tlab-xs">Click a canal to open it</p>
+				</div>
+
+				<div class="tlab-subcard">
+					<div class="tlab-subcard-title">Opened distributary</div>
+					{#if !reach.canal}
+						<p class="tlab-muted tlab-xs">None. Its land parts and farm fields show once you open one.</p>
+					{:else}
+						{@const stop = reach.canal.years[reach.year]}
+						{@const k = canalKind(stop)}
+						<dl class="tlab-summary tlab-summary-one">
+							<div>
+								<dt>{reach.canal.name}</dt>
+								<dd><span class="tlab-sm-chip" style:background={k ? CANAL_KINDS[k].color : '#e5e7eb'}></span>{k ? CANAL_KINDS[k].label : 'No answer'}</dd>
+							</div>
+							<div>
+								<dt>{k === 'part' ? 'Water stops at' : 'Length'}</dt>
+								<dd>{k === 'part' ? `km ${stop?.stopKm} of ${stop?.lengthKm ?? '—'}` : `${stop?.lengthKm ?? '—'} km`}</dd>
+							</div>
+						</dl>
+						<div class="tlab-reach-legend tlab-mt">
+							<b class="tlab-xs">Water used by crops, Jan–Mar {reach.year}</b>
+							<span class="tlab-reach-ramp" style:background="linear-gradient(90deg, {AET_COLORS.join(', ')})"></span>
+							<span class="tlab-reach-ramp-ends"><span>0 · none</span><b>14+ mm per 8 days</b></span>
+							<span class="tlab-reach-why">Wet line: {fmt1(stop?.lineMm ?? 7)} mm</span>
+						</div>
+						<p class="tlab-muted tlab-xs">
+							{#if reach.partsLoading}Loading its land parts…{:else if reach.partsError}Land parts unavailable: {reach.partsError}{:else}Land parts and farm fields coloured by water use, as on the water map. Click a grid cell for its farm fields.{/if}
+						</p>
+						<button type="button" class="tlab-link tlab-mt" onclick={() => openReachCanal(null)}>Back to every distributary</button>
+					{/if}
+				</div>
+
+				<div class="tlab-subcard">
+					<div class="tlab-subcard-title">Selected cell</div>
+					{#if !selectedCellId}
+						<p class="tlab-muted tlab-xs">Open a distributary, then click a grid cell to see whether canal water reached each farm field.</p>
+					{:else if !reachCellHa}
+						<p class="tlab-muted tlab-xs">No TLBC farm plots in this cell.</p>
+					{:else}
+						{@const main = mainGroup(reachCellHa)}
+						{@const gha = groupHa(reachCellHa)}
+						<dl class="tlab-summary">
+							<div>
+								<dt>Most of its farm land</dt>
+								<dd>
+									<span class="tlab-sm-chip" style:background={groupColor(main)}></span>
+									{main ? REACH_GROUPS[main].label : '—'}
+								</dd>
+							</div>
+						</dl>
+						<ul class="tlab-crop-key tlab-xs">
+							{#each REACH_GROUP_ORDER as k, i (k)}
+								{#if gha[i] >= 0.05}
+									<li>
+										<span class="tlab-layer-name"><span class="tlab-sm-chip" style:background={REACH_GROUPS[k].color}></span>{REACH_GROUPS[k].label}</span>
+										<span class="tlab-count">{fmtReachHa(gha[i])} ha</span>
+									</li>
+								{/if}
+							{/each}
+						</ul>
+						<p class="tlab-muted tlab-xs tlab-mt">
+							{#if reach.plotsLoading}
+								Loading this cell's farm plots…
+							{:else if reach.plotsError}
+								Farm plots unavailable: {reach.plotsError}
+							{:else if reachPlots}
+								{reachPlots.features.length.toLocaleString('en-IN')} farm plots, coloured by whether canal water reached them. Click one for every season.
+							{/if}
+						</p>
+						{#if reachPanelHidden}
+							<button type="button" class="tlab-link tlab-mt" onclick={() => (reachPanelHidden = false)}>Open canal reach details</button>
+						{/if}
+					{/if}
+				</div>
+				<p class="tlab-muted tlab-xs tlab-mt">
+					Where canal water stopped on each of the {reach.canals.length} TLBC distributaries in Raichur, judged from MODIS
+					plant water use and Sentinel-2 greenness. From satellite pictures. Not checked on the ground. The stop may
+					be water running out, or farmers growing dry crops on black soil.
+				</p>
+			{/if}
+			{@render sources('reach')}
+		</TLabSection>
+
+		<TLabSection
 			title="Crop survey"
 			subtitle="Karnataka crop survey · crop area per cell and parcel{crops.seasons.length ? ` · ${crops.seasons[0].label} to ${crops.seasons.at(-1)?.label}` : ''}"
 			swatch="linear-gradient(135deg, #b45309, #db2777, #2563eb)"
@@ -2606,12 +2826,28 @@
 			onFeatureSelect={(f) => (selectedFeature = f)}
 			{villages}
 			{showVillages}
-			{cropPlots}
-			{cropPlotFills}
-			cropPlotTooltip={(pid) => crops.plotTooltip(pid)}
-			{selectedCropPlot}
+			reachAreas={showReach ? reach.areas : null}
+			{reachAreaStyle}
+			reachAreaTooltip={(c) => reach.canalTooltip(c)}
+			onReachArea={openReachCanal}
+			reachLines={showReach ? reach.lines : null}
+			reachParts={showReach ? reach.parts : null}
+			{reachPartStyle}
+			reachPartTooltip={(p) => reach.partTooltip(p as never)}
+			reachPins={showReach ? reach.pins : []}
+			reachPlotLook={showReach}
+			reachKey="{reach.year}|{reach.canalName}|{reachPlots ? 'fields' : ''}"
+			cropPlots={showReach ? reachPlots : cropPlots}
+			cropPlotFills={showReach ? reach.plotFills : cropPlotFills}
+			cropPlotTooltip={(pid) => (showReach ? reach.plotTooltip(pid) : crops.plotTooltip(pid))}
+			selectedCropPlot={showReach ? selectedReachPlot : selectedCropPlot}
 			fieldCropSeason={showLandscape ? water.seasonKey || null : null}
 			onCropPlotSelect={(pid) => {
+				if (showReach) {
+					selectedReachPlot = pid;
+					reachPanelHidden = false;
+					return;
+				}
 				selectedCropPlot = pid;
 				cropPanelHidden = false;
 				if (showCrops) openSec.crops = true;
@@ -2691,6 +2927,54 @@
 							? `Farm plots coloured by Google's predicted crop${water.seasonKey ? ` · ${water.seasonKey}` : ''}. Unknown: ALU could not name the crop. No prediction: no crop call this season (not fallow).`
 							: 'Colour is the largest Google ALU class, including Unknown and No prediction. Unknown: ALU could not name the crop. No prediction: no crop call this season (not fallow).'}
 			/>
+		{:else if showReach && reach.status === 'done' && reach.year}
+			{#snippet reachWaterLegend()}
+				{@const stop = reach.canal?.years[reach.year ?? '']}
+				{@const line = stop?.lineMm ?? 7}
+				<div class="tlab-reach-legend">
+					<b>Water used by crops, Jan–Mar {reach.year}</b>
+					<span class="tlab-reach-ramp" style:background="linear-gradient(90deg, {AET_COLORS.join(', ')})"></span>
+					<span class="tlab-reach-ramp-ends"><span>0 · none</span><b>14+ mm per 8 days</b></span>
+					<span class="tlab-reach-why">Wet line: {fmt1(line)} mm</span>
+					<span class="tlab-reach-why">
+						Same colours as the water-use picture. Red pin: where the water stops.{stop?.bar != null
+							? ` A part counts as wet if more than ${stop.bar}% of its farmland uses over ${fmt1(line)} mm.`
+							: ''}
+					</span>
+					{#if reach.shut}<span class="tlab-reach-why">The canal was shut in rabi {reach.year}.</span>{/if}
+				</div>
+			{/snippet}
+			<TLabMapHud
+				title={reach.canal || reachPlots ? 'Canal water reach' : `Every TLBC canal in Raichur, rabi ${reach.year}`}
+				years={[]}
+				year={null}
+				onYear={() => {}}
+				seasons={[]}
+				seasonKey={null}
+				onSeason={() => {}}
+				legendItems={[
+					...CANAL_KIND_ORDER.map((k) => ({ color: CANAL_KINDS[k].color, label: CANAL_KINDS[k].label })),
+					{ color: '#c2412d', label: 'Red dot: where the water stops' }
+				]}
+				legendNote={reach.shut ? `The canal was shut in rabi ${reach.year}.` : 'Click a canal to open it'}
+				legend={reach.canal || reachPlots ? reachWaterLegend : undefined}
+			>
+				{#snippet extra()}
+					<label class="grow">
+						<span>Rabi season</span>
+						<select value={reach.year} onchange={(e) => reach.setYear(e.currentTarget.value)}>
+							{#each reach.years as y (y)}<option value={y}>{y}{reach.shut && y === reach.year ? ' (canal shut)' : ''}</option>{/each}
+						</select>
+					</label>
+					<label class="grow">
+						<span>Distributary</span>
+						<select value={reach.canalName ?? ''} onchange={(e) => openReachCanal(e.currentTarget.value || null)}>
+							<option value="">Every distributary</option>
+							{#each reach.canals as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
+						</select>
+					</label>
+				{/snippet}
+			</TLabMapHud>
 		{:else if showCrops && crops.status === 'done' && crops.season}
 			<TLabMapHud
 				title="Crop survey"
@@ -2947,6 +3231,26 @@
 				{/snippet}
 			</svelte:boundary>
 		</div>
+	{:else if showReach}
+		<div class="tlab-panel-wrap">
+			<svelte:boundary onerror={(e) => reportError(e instanceof Error ? (e.stack ?? e.message) : String(e))}>
+				<TLabReachPanel
+					{reach}
+					cellId={selectedCellId && !reachPanelHidden ? selectedCellId : null}
+					cellToken={selectedCellId && !reachPanelHidden ? selectedToken : null}
+					plotId={reachPanelHidden ? null : selectedReachPlot}
+					onOpenCanal={openReachCanal}
+					onClearPlot={() => (selectedReachPlot = null)}
+					onClose={() => {
+						if (selectedCellId && !reachPanelHidden) reachPanelHidden = true;
+						else openReachCanal(null);
+					}}
+				/>
+				{#snippet failed()}
+					<p class="tlab-status tlab-error">Could not show canal reach insights.</p>
+				{/snippet}
+			</svelte:boundary>
+		</div>
 	{:else if showSm}
 		<div class="tlab-panel-wrap">
 			<svelte:boundary onerror={(e) => reportError(e instanceof Error ? (e.stack ?? e.message) : String(e))}>
@@ -3187,6 +3491,7 @@
 		text-decoration: underline;
 	}
 
+
 	.tlab-water-exports {
 		display: flex;
 		flex-wrap: wrap;
@@ -3258,6 +3563,37 @@
 		font-size: 0.72rem;
 		font-weight: 500;
 		color: color-mix(in srgb, #00296b 60%, white);
+	}
+
+	.tlab-reach-legend {
+		display: grid;
+		gap: 4px;
+		font-size: 0.78rem;
+	}
+
+	.tlab-reach-ramp {
+		display: block;
+		width: 150px;
+		height: 10px;
+	}
+
+	.tlab-reach-ramp-ends {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.5rem;
+		width: 150px;
+		font-size: 0.72rem;
+		white-space: nowrap;
+	}
+
+	.tlab-reach-why {
+		font-size: 0.72rem;
+		color: #5b6b86;
+	}
+
+	.tlab-sm-chip.tlab-reach-dot {
+		background: #c2412d;
+		border-radius: 50%;
 	}
 
 	.tlab-sm-chip {
@@ -3435,6 +3771,10 @@
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		gap: 0.6rem;
+	}
+
+	.tlab-summary-one {
+		grid-template-columns: 1fr;
 	}
 
 	.tlab-summary dt {

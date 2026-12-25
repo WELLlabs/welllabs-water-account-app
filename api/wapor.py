@@ -22,6 +22,7 @@ import math
 import os
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,7 @@ import numpy as np
 import rasterio
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
+from rasterio.windows import Window
 from rasterio.windows import from_bounds as window_from_bounds
 from PIL import Image
 
@@ -166,8 +168,6 @@ class Product:
 class ProductState:
     locks: dict[str, threading.Lock] = field(default_factory=dict)
     missing: set[str] = field(default_factory=set)
-    arrays: dict[str, tuple[np.ndarray, rasterio.Affine, float | None]] = field(default_factory=dict)
-    png: dict[tuple, bytes] = field(default_factory=dict)
     warm_lock: threading.Lock = field(default_factory=threading.Lock)
     warm_thread: threading.Thread | None = None
     warm_target: str | None = None
@@ -225,6 +225,48 @@ PRODUCTS = {
         decimals=3,
     ),
 }
+class _SizedCache:
+    """Least recently used values, capped by their total size in bytes and shared by every product and extent."""
+
+    def __init__(self, max_bytes: int, size) -> None:
+        self.max_bytes = max_bytes
+        self.size = size
+        self.items: OrderedDict = OrderedDict()
+        self.bytes = 0
+        self.lock = threading.Lock()
+
+    def get(self, key):
+        with self.lock:
+            value = self.items.get(key)
+            if value is not None:
+                self.items.move_to_end(key)
+            return value
+
+    def put(self, key, value) -> None:
+        n = self.size(value)
+        if n > self.max_bytes:
+            return
+        with self.lock:
+            old = self.items.pop(key, None)
+            if old is not None:
+                self.bytes -= self.size(old)
+            self.items[key] = value
+            self.bytes += n
+            while self.bytes > self.max_bytes:
+                _, gone = self.items.popitem(last=False)
+                self.bytes -= self.size(gone)
+
+    def drop(self, keep) -> None:
+        with self.lock:
+            for key in [k for k in self.items if not keep(k)]:
+                self.bytes -= self.size(self.items.pop(key))
+
+
+# Whole months for the map, and the PNGs drawn from them. A clicked point's series reads one
+# pixel per month from disk instead, so a long series never pulls every month into memory.
+_arrays = _SizedCache(int(float(os.environ.get("WAPOR_ARRAY_CACHE_MB", "64")) * 2**20), lambda v: v[0].nbytes)
+_pngs = _SizedCache(int(float(os.environ.get("WAPOR_PNG_CACHE_MB", "24")) * 2**20), len)
+
 _state: dict[tuple[str, Extent], ProductState] = {(k, EXTRACT): ProductState() for k in PRODUCTS}
 _extent_order: list[Extent] = []
 _locks_guard = threading.Lock()
@@ -241,10 +283,8 @@ def _st(product: Product, extent: Extent) -> ProductState:
             _extent_order.append(extent)
             while len(_extent_order) > MAX_EXTENT_STATES:
                 old = _extent_order.pop(0)
-                for key, other in _state.items():
-                    if key[1] == old:
-                        other.arrays.clear()
-                        other.png.clear()
+                _arrays.drop(lambda k: k[1] != old)
+                _pngs.drop(lambda k: k[1] != old)
         return st
 
 
@@ -388,8 +428,8 @@ def ensure_month(product: Product, period: str, extent: Extent = EXTRACT) -> Pat
 def _load_array(
     product: Product, period: str, extent: Extent = EXTRACT
 ) -> tuple[np.ndarray, rasterio.Affine, float | None] | None:
-    st = _st(product, extent)
-    cached = st.arrays.get(period)
+    key = (product.key, extent, period)
+    cached = _arrays.get(key)
     if cached is not None:
         return cached
     path = ensure_month(product, period, extent)
@@ -399,8 +439,31 @@ def _load_array(
         arr = src.read(1)
         transform = src.transform
         nodata = src.nodata if src.nodata is not None else NODATA
-    st.arrays[period] = (arr, transform, nodata)
+    _arrays.put(key, (arr, transform, nodata))
     return arr, transform, nodata
+
+
+def _read_pixel(product: Product, period: str, lat: float, lng: float, extent: Extent):
+    """One pixel of a month: the cached array when the map already loaded it, else a 1×1 read from disk.
+    None when the month has no file; "out" when the point is outside it."""
+    cached = _arrays.get((product.key, extent, period))
+    if cached is not None:
+        arr, transform, nodata = cached
+        col, row = ~transform * (lng, lat)
+        r, c = int(row), int(col)
+        if r < 0 or c < 0 or r >= arr.shape[0] or c >= arr.shape[1]:
+            return "out"
+        return float(arr[r, c]), nodata
+    path = ensure_month(product, period, extent)
+    if path is None:
+        return None
+    with rasterio.open(path) as src:
+        col, row = ~src.transform * (lng, lat)
+        r, c = int(row), int(col)
+        if r < 0 or c < 0 or r >= src.height or c >= src.width:
+            return "out"
+        raw = float(src.read(1, window=Window(c, r, 1, 1))[0, 0])
+        return raw, src.nodata if src.nodata is not None else NODATA
 
 
 def _physical(product: Product, raw: float, period: str) -> float:
@@ -421,17 +484,14 @@ def _is_nodata(raw: float, nodata: float | None) -> bool:
 
 def _sample(product: Product, period: str, lat: float, lng: float, extent: Extent = EXTRACT) -> dict:
     out = {"month": period, "value": None, "status": "error"}
-    loaded = _load_array(product, period, extent)
-    if loaded is None:
+    pixel = _read_pixel(product, period, lat, lng, extent)
+    if pixel is None:
         out["status"] = "missing"
         return out
-    arr, transform, nodata = loaded
-    col, row = ~transform * (lng, lat)
-    r, c = int(row), int(col)
-    if r < 0 or c < 0 or r >= arr.shape[0] or c >= arr.shape[1]:
+    if pixel == "out":
         out["status"] = "nodata"
         return out
-    raw = float(arr[r, c])
+    raw, nodata = pixel
     if _is_nodata(raw, nodata):
         out["status"] = "nodata"
         return out
@@ -625,14 +685,14 @@ def map_png(
 ):
     p = _prod(product)
     ext = _parse_extent(extent)
-    st = _st(p, ext)
     key = _parse_period(p, month)
     west, south, east, north = _parse_bbox(bbox, ext)
     if height is None:
         height = max(1, round(width * (north - south) / (east - west)))
     height = max(64, min(2048, int(height)))
-    cache_key = (key, round(west, 4), round(south, 4), round(east, 4), round(north, 4), width, height)
-    cached = st.png.get(cache_key)
+    cache_key = (p.key, ext, key, round(west, 4), round(south, 4), round(east, 4), round(north, 4), width, height)
+    _st(p, ext)
+    cached = _pngs.get(cache_key)
     if cached is not None:
         return Response(cached, media_type="image/png", headers=MAP_CACHE)
     loaded = _load_array(p, key, ext)
@@ -641,7 +701,5 @@ def map_png(
     arr, transform, nodata = loaded
     sliced = _window_to_bbox(arr, transform, (west, south, east, north), NODATA if nodata is None else nodata)
     png = _colorize(p, sliced, nodata, key, width, height)
-    if len(st.png) > 48:
-        st.png.pop(next(iter(st.png)))
-    st.png[cache_key] = png
+    _pngs.put(cache_key, png)
     return Response(png, media_type="image/png", headers=MAP_CACHE)
